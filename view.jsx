@@ -33,7 +33,7 @@ function Page({rpc,t}){
     if(pending.current)return
     pending.current=true; lock(true); fail(''); tell('')
     try{
-      const res=await rpc(notes ? {action:'save',revision:db.revision,notes} : {action:'load'})
+      const res=await rpc(notes ? {action:'save',revision:db.revision,mode:db.mode,notes} : {action:'load'})
       if(!res.ok)throw Error(res.error.message)
       setDB(res.value); done?.()
     }catch(e){fail(String(e.message))}finally{pending.current=false;lock(false)}
@@ -86,6 +86,7 @@ function Page({rpc,t}){
       <button disabled={!list.length} onClick={()=>download('md',list.map(n=>`## ${n.date} ${time(n)}\n\n${n.content}`).join('\n\n'))}>{t('export')}</button>
       </div></details></div>
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
+    {db?.mode&&<p role="status">{t(db.mode==='pending'?'pendingMode':'jsonMode')}</p>}
     {busy&&<progress/>}
     <div className="composer">
       <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
@@ -126,6 +127,8 @@ function Page({rpc,t}){
 }
 const plugin={inject:['slots','locale','connection'],apply(ctx){
   const ns=id+'-page'
+  words.jsonMode='JSON 兼容模式 · 记录保存在本机，SQLite 可用后自动迁移。'
+  words.pendingMode='JSON 兼容模式 · 旧数据库暂不可读，当前仅显示和备份兼容模式下的记录。SQLite 恢复后自动合并。'
   ctx.effect(()=>ctx.locale.register(ns,'zh',words))
   ctx.effect(()=>ctx.locale.register(ns,'en',{...words,title:'Shiguang',save:'Save ↵',day:'Day',all:'All',trash:'Trash',star:'Favorites',search:'Search notes',prompt:'Write a note…',hint:'Shift + Enter for a new line',edit:'Edit',remove:'Delete',copy:'Copy',undo:'Restore',backup:'Backup',restore:'Import',export:'Export list',back:'Today',update:'Save',cancel:'Cancel',empty:'No notes',reload:'Reload',today:'Today',date:'Note date',merge:'Import only missing entries?',invalid:'Invalid backup',month:'This month',days:'days',count:'notes',next:'Next month',prev:'Previous month',copied:'Copied',more:'Show more'}))
   const t=ctx.locale.bind(ns)

@@ -1,7 +1,15 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
+
+let DatabaseSync
+try {
+  DatabaseSync = createRequire(import.meta.url)('node:sqlite').DatabaseSync
+} catch (error) {
+  if (!['ERR_UNKNOWN_BUILTIN_MODULE', 'MODULE_NOT_FOUND'].includes(error.code)) throw error
+}
 
 export const inject = ['connection']
 
@@ -61,6 +69,50 @@ function request(db, input) {
   return { ok: true, value: { revision: result.revision, notes: input.notes } }
 }
 
+function storage(dir, input) {
+  const json = join(dir, 'notes.json')
+  const sqlite = join(dir, 'notes.sqlite')
+  const pending = existsSync(json) ? JSON.parse(readFileSync(json, 'utf8')) : undefined
+  if (pending !== undefined && (!Number.isSafeInteger(pending?.revision) || pending.revision < 0 || validate(pending.notes))) {
+    return failure('STORAGE_ERROR', 'JSON 记录异常，已停止写入，请检查备份。')
+  }
+  if (typeof DatabaseSync !== 'function') {
+    const current = pending ?? { revision: 0, notes: [] }
+    const mode = existsSync(sqlite) ? 'pending' : 'json'
+    if (input.action === 'load') return { ok: true, value: { ...current, mode } }
+    if (input.mode !== mode || input.revision !== current.revision) {
+      return failure('REVISION_CONFLICT', '存储模式或记录已变化，请重新加载。')
+    }
+    const next = { revision: current.revision + 1, notes: input.notes }
+    const tmp = `${json}.${randomUUID()}.tmp`
+    writeFileSync(tmp, JSON.stringify(next), { flag: 'wx', mode: 0o600, flush: true })
+    renameSync(tmp, json)
+    return { ok: true, value: { ...next, mode } }
+  }
+  if (input.action === 'save' && (input.mode || pending)) {
+    return failure('REVISION_CONFLICT', '存储模式已变化，请重新加载。')
+  }
+  const db = new DatabaseSync(sqlite)
+  try {
+    if (!pending) return request(db, input)
+    const current = request(db, { action: 'load' })
+    if (!current.ok) return current
+    const { revision, notes } = current.value
+    const byId = new Map(notes.map(n => [n.id, n]))
+    for (const n of pending.notes) {
+      const old = byId.get(n.id)
+      if (old && fields.some(k => old[k] !== n[k])) {
+        return failure('STORAGE_ERROR', '两份记录存在同编号不同内容，已保留原文件并暂停合并。')
+      }
+      byId.set(n.id, n)
+    }
+    // If interrupted after commit, identical IDs make a retry idempotent.
+    const merged = byId.size === notes.length ? current : request(db, { action: 'save', revision, notes: [...byId.values()] })
+    if (merged.ok) renameSync(json, `${json}.${randomUUID()}.bak`)
+    return merged
+  } finally { db.close() }
+}
+
 function profileDirectory(runtimeDir) {
   const explicit = runtimeDir || process.env.DSH_PROFILE_DIR
   if (explicit && isAbsolute(explicit)) return explicit
@@ -90,12 +142,12 @@ async function handle(_endpoint, input, signal, peer, runtimeDir) {
     if (!profile || !isAbsolute(profile)) return failure('STORAGE_ERROR', '无法定位 DSH 配置目录。')
     const dir = join(profile, 'data', 'dsh-shiguang')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const db = new DatabaseSync(join(dir, 'notes.sqlite'))
-    try {
-      return request(db, input)
-    } finally {
-      db.close()
+    const lock = join(dir, '.storage-lock')
+    try { mkdirSync(lock) } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+      return failure('STORAGE_BUSY', '记录正在使用，请重试。如持续出现，请完全退出 Harness 后检查 .storage-lock。')
     }
+    try { return storage(dir, input) } finally { rmdirSync(lock) }
   } catch {
     return failure('STORAGE_ERROR', '无法读写本地笔记，请检查数据库、磁盘空间和目录权限。')
   }

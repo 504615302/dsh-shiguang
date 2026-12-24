@@ -79,7 +79,7 @@ function Page({ rpc, t }) {
     fail("");
     tell("");
     try {
-      const res = await rpc(notes ? { action: "save", revision: db.revision, notes } : { action: "load" });
+      const res = await rpc(notes ? { action: "save", revision: db.revision, mode: db.mode, notes } : { action: "load" });
       if (!res.ok) throw Error(res.error.message);
       setDB(res.value);
       done?.();
@@ -155,7 +155,7 @@ function Page({ rpc, t }) {
     e.target.value = "";
   } }), /* @__PURE__ */ React.createElement("button", { disabled: !list.length, onClick: () => download("md", list.map((n) => `## ${n.date} ${time(n)}
 
-${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.createElement("p", { role: "alert", className: "error" }, error, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => transact(void 0, () => change(null)) }, t("reload"))), busy && /* @__PURE__ */ React.createElement("progress", null), /* @__PURE__ */ React.createElement("div", { className: "composer" }, /* @__PURE__ */ React.createElement("textarea", { rows: 2, autoFocus: true, ref: input, placeholder: t("prompt"), value: draft, readOnly: busy && !!db, onChange: (e) => type(e.target.value), onKeyDown: (e) => {
+${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.createElement("p", { role: "alert", className: "error" }, error, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => transact(void 0, () => change(null)) }, t("reload"))), db?.mode && /* @__PURE__ */ React.createElement("p", { role: "status" }, t(db.mode === "pending" ? "pendingMode" : "jsonMode")), busy && /* @__PURE__ */ React.createElement("progress", null), /* @__PURE__ */ React.createElement("div", { className: "composer" }, /* @__PURE__ */ React.createElement("textarea", { rows: 2, autoFocus: true, ref: input, placeholder: t("prompt"), value: draft, readOnly: busy && !!db, onChange: (e) => type(e.target.value), onKeyDown: (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       e.preventDefault();
       if (!e.repeat) add();
@@ -180,6 +180,8 @@ ${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.
 }
 const plugin = { inject: ["slots", "locale", "connection"], apply(ctx) {
   const ns = id + "-page";
+  words.jsonMode = "JSON \u517C\u5BB9\u6A21\u5F0F \xB7 \u8BB0\u5F55\u4FDD\u5B58\u5728\u672C\u673A\uFF0CSQLite \u53EF\u7528\u540E\u81EA\u52A8\u8FC1\u79FB\u3002";
+  words.pendingMode = "JSON \u517C\u5BB9\u6A21\u5F0F \xB7 \u65E7\u6570\u636E\u5E93\u6682\u4E0D\u53EF\u8BFB\uFF0C\u5F53\u524D\u4EC5\u663E\u793A\u548C\u5907\u4EFD\u517C\u5BB9\u6A21\u5F0F\u4E0B\u7684\u8BB0\u5F55\u3002SQLite \u6062\u590D\u540E\u81EA\u52A8\u5408\u5E76\u3002";
   ctx.effect(() => ctx.locale.register(ns, "zh", words));
   ctx.effect(() => ctx.locale.register(ns, "en", { ...words, title: "Shiguang", save: "Save \u21B5", day: "Day", all: "All", trash: "Trash", star: "Favorites", search: "Search notes", prompt: "Write a note\u2026", hint: "Shift + Enter for a new line", edit: "Edit", remove: "Delete", copy: "Copy", undo: "Restore", backup: "Backup", restore: "Import", export: "Export list", back: "Today", update: "Save", cancel: "Cancel", empty: "No notes", reload: "Reload", today: "Today", date: "Note date", merge: "Import only missing entries?", invalid: "Invalid backup", month: "This month", days: "days", count: "notes", next: "Next month", prev: "Previous month", copied: "Copied", more: "Show more" }));
   const t = ctx.locale.bind(ns);
