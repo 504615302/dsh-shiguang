@@ -76,16 +76,19 @@ function Page({rpc,t}){
   const days=Object.keys(counts).filter(d=>d.startsWith(month))
   const chip=k=><button className="tag" key={k} onClick={()=>open('all',date,'',k)}>{k}</button>
   return <div className="sg"><style>{css}</style><div className="wrap">
-    <div className="row"><h2>{t('title')}</h2><span role="status">{notice}</span>
+    <div className="row toolbar"><h2><Icon size={23}/>{t('title')}</h2><span role="status">{notice}</span>
+      <label className="find"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/></label>
+      <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary').focus()}}}>
+      <summary aria-label={t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
       <button disabled={!db||busy} onClick={()=>download('json',JSON.stringify({format:'shiguang-1',notes:db.notes}))}>{t('backup')}</button>
       <button disabled={!db||busy} onClick={()=>file.current.click()}>{t('restore')}</button>
       <input hidden type="file" accept=".json" ref={file} onChange={e=>{restore(e.target.files[0]);e.target.value=''}}/>
       <button disabled={!list.length} onClick={()=>download('md',list.map(n=>`## ${n.date} ${time(n)}\n\n${n.content}`).join('\n\n'))}>{t('export')}</button>
-    </div>
+      </div></details></div>
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
     {busy&&<progress/>}
     <div className="composer">
-      <textarea autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
+      <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
         if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();if(!e.repeat)add()}
       }}/>
       <div className="row"><input type="date" aria-label={t('date')} value={target||today} onChange={e=>setTarget(e.target.value)}/>
@@ -93,7 +96,7 @@ function Page({rpc,t}){
         <button className="primary" disabled={!draft.trim()||busy||!db} onClick={add}>{t('save')}</button></div>
     </div>
     <div className="layout"><aside><div className="panel">
-      <div className="row"><button aria-label={t('prev')} onClick={()=>shift(-1)}>‹</button>{month}<button aria-label={t('next')} onClick={()=>shift(1)}>›</button></div>
+      <div className="row"><strong>{new Date(y,m-1,1).toLocaleDateString(t('day')==='Day'?'en':'zh-CN',{year:'numeric',month:'long'})}</strong><button aria-label={t('prev')} onClick={()=>shift(-1)}>‹</button><button onClick={()=>open('day',local())}>{t('today')}</button><button aria-label={t('next')} onClick={()=>shift(1)}>›</button></div>
       <div className="grid">{[...'日一二三四五六'].map(s=><span key={s}>{s}</span>)}
         {Array.from({length:new Date(y,m-1,1).getDay()},(_,i)=><span key={i}/>)}
         {Array.from({length:new Date(y,m,0).getDate()},(_,i)=>{
@@ -101,13 +104,11 @@ function Page({rpc,t}){
           return <button key={d} title={`${d} · ${count} ${t('count')}`} data-count={count} className={`${today===d?'today':''} ${date===d&&mode==='day'?'active':''}`} onClick={()=>open('day',d)}>{i+1}</button>
         })}</div>
       <p>{t('month')} · {days.length} {t('days')} / {days.reduce((sum,d)=>sum+counts[d],0)} {t('count')}</p>
-      <button onClick={()=>open('day',local())}>{t('back')}</button></div>
+      </div>
       {[...topics].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k])=>chip(k))}</aside>
-      <main><div className="row"><input type="search" placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/>
-        {tag&&<button onClick={()=>filter('')}>{tag} ×</button>}</div>
-        <div className="row">{['day','all','star','trash'].map(k=><button key={k} className={mode===k?'active':''} onClick={()=>open(k)}>{t(k)}</button>)}</div>
-        <h3>{mode==='day'?date:t(mode)} · {list.length} {t('count')}</h3>
-        {db&&!list.length&&<div className="empty">{t('empty')}</div>}
+      <main><div className="segments">{['day','all','star','trash'].map(k=><button key={k} aria-pressed={mode===k} className={mode===k?'active':''} onClick={()=>open(k)}>{t(k)}</button>)}</div>
+        <h3>{mode==='day'?new Date(date+'T12:00:00').toLocaleDateString(t('day')==='Day'?'en':'zh-CN',{month:'long',day:'numeric',weekday:'short',year:date.slice(0,4)!==today.slice(0,4)?'numeric':undefined}):t(mode)} {tag&&<button className="tag" onClick={()=>filter('')}>{tag} ×</button>}<small>{list.length} {t('count')}</small></h3>
+        {db&&!list.length&&<div className="empty"><Icon size={36}/>{t('empty')}{mode==='day'&&<button onClick={()=>{setTarget(date===today?'':date);input.current?.focus()}}>＋ {t('save').replace(' ↵','')} · {date}</button>}</div>}
         {list.slice(0,limit).map(n=><article key={n.id}>
           {edit?.id===n.id?<><textarea value={edit.content} onChange={e=>change({...edit,content:e.target.value})}/>
             <div className="row"><input type="date" value={edit.date} onChange={e=>change({...edit,date:e.target.value})}/><button onClick={()=>change(null)}>{t('cancel')}</button>
