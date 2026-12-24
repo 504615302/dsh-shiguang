@@ -2,8 +2,8 @@
   "name": "dsh-shiguang",
   "version": "1.0.2",
   "type": "module",
-  "description": "拾光 · 日历式碎片记录本",
-  "repository": "github:504615302/sh-shiguang",
+  "description": "拾光｜DeepSeek Harness 本地日历随手记。回车记一条，按日期和标签找回灵感、工作日志与周报素材，支持 Markdown 导出。",
+  "repository": "github:504615302/dsh-shiguang",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
