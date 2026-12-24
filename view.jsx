@@ -104,23 +104,24 @@ function Page({rpc,t}){
           const d=`${month}-${pad(i+1)}`, count=counts[d]||0
           return <button key={d} title={`${d} · ${count} ${t('count')}`} data-count={count} className={`${today===d?'today':''} ${date===d&&mode==='day'?'active':''}`} onClick={()=>open('day',d)}>{i+1}</button>
         })}</div>
-      <p>{t('month')} · {days.length} {t('days')} / {days.reduce((sum,d)=>sum+counts[d],0)} {t('count')}</p>
+      <p>{t('month')} <b>{days.length}</b> {t('days')} <span/> <b>{days.reduce((sum,d)=>sum+counts[d],0)}</b> {t('count')}</p>
       </div>
       {[...topics].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k])=>chip(k))}</aside>
-      <main><div className="segments">{['day','all','star','trash'].map(k=><button key={k} aria-pressed={mode===k} className={mode===k?'active':''} onClick={()=>open(k)}>{t(k)}</button>)}</div>
+      <main><div className="journalHead"><div className="segments">{['day','all','star','trash'].map(k=><button key={k} aria-pressed={mode===k} className={mode===k?'active':''} onClick={()=>open(k)}>{t(k)}</button>)}</div>
         <h3>{mode==='day'?new Date(date+'T12:00:00').toLocaleDateString(t('day')==='Day'?'en':'zh-CN',{month:'long',day:'numeric',weekday:'short',year:date.slice(0,4)!==today.slice(0,4)?'numeric':undefined}):t(mode)} {tag&&<button className="tag" onClick={()=>filter('')}>{tag} ×</button>}<small>{list.length} {t('count')}</small></h3>
-        {db&&!list.length&&<div className="empty"><Icon size={36}/>{t('empty')}{mode==='day'&&<button onClick={()=>{setTarget(date===today?'':date);input.current?.focus()}}>＋ {t('save').replace(' ↵','')} · {date}</button>}</div>}
+        </div>
+        {db&&!list.length&&<div className="empty"><svg width="124" height="72" viewBox="0 0 124 72" aria-hidden="true"><circle cx="64" cy="31" r="21" fill="#efb460"/><path d="M4 49Q30 19 64 43T120 40V53H4Z" fill="currentColor" opacity=".32"/><path d="M10 53Q39 58 71 41T114 52Z" fill="currentColor"/><path d="M32 60H92M49 66H75" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>{t('empty')}{mode==='day'&&<button onClick={()=>{setTarget(date===today?'':date);input.current?.focus()}}>＋ {t('save').replace(' ↵','')} · {date}</button>}</div>}
         {list.slice(0,limit).map(n=><article key={n.id}>
           {edit?.id===n.id?<><textarea value={edit.content} onChange={e=>change({...edit,content:e.target.value})}/>
             <div className="row"><input type="date" value={edit.date} onChange={e=>change({...edit,date:e.target.value})}/><button onClick={()=>change(null)}>{t('cancel')}</button>
             <button disabled={busy||!edit.content.trim()||!edit.date} onClick={()=>update(n,edit,()=>{change(null);open('day',edit.date)})}>{t('update')}</button></div></>:<>
           <div className="row"><button onClick={()=>open('day',n.date)}>{mode!=='day'&&n.date+' '}{time(n)}</button>
             {n.deletedAt?<button disabled={busy} onClick={()=>update(n,{deletedAt:null})}>{t('undo')}</button>:<>
-            <button title={t('star')} disabled={busy} onClick={()=>update(n,{isFavorite:!n.isFavorite})}>{n.isFavorite?'★':'☆'}</button>
+            <button className="favorite" aria-pressed={n.isFavorite} title={t('star')} disabled={busy} onClick={()=>update(n,{isFavorite:!n.isFavorite})}>{n.isFavorite?'★':'☆'}</button>
             <button onClick={async()=>{try{await navigator.clipboard.writeText(n.content);tell(t('copied'))}catch(e){fail(e.message)}}}>{t('copy')}</button>
             <button disabled={busy} onClick={()=>change(n)}>{t('edit')}</button>
             <button disabled={busy} onClick={()=>update(n,{deletedAt:new Date().toISOString()})}>{t('remove')}</button></>}
-          </div><p>{n.content}</p>{tags(n.content).map(chip)}</>}
+          </div><p>{n.content.split(/(#[\p{L}\p{N}_-]+)/gu).map((part,i)=>i%2?<button key={i} className="inlineTag" onClick={()=>open('all',date,'',part)}>{part}</button>:part)}</p></>}
         </article>)}
         {limit<list.length&&<button onClick={()=>show(limit+60)}>{t('more')}</button>}
       </main></div></div></div>
