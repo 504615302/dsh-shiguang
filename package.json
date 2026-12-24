@@ -1,0 +1,10 @@
+{
+  "name":"dsh-shiguang", "version":"1.0.0", "type":"module",
+  "description":"拾光 · 日历式碎片记录本",
+  "repository":"github:504615302/sh-shiguang",
+  "exports":{".":"./index.js","./client":"./client.js","./locale/*.json":"./locale/*.json","./icon":"./icon.svg"},
+  "files":["index.js","client.js","locale/*.json","icon.svg","cordis.patch.yml"],
+  "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-sidebar"]}},
+  "scripts":{"build":"node build.js","test":"npm run build && node --test"},
+  "devDependencies":{"esbuild":"0.28.2","react":"19.2.3","react-test-renderer":"19.2.3"}
+}

@@ -1,0 +1,71 @@
+.sg {
+  --paper: var(--dsw-alias-bg-layer-1);
+  --ink: var(--dsw-alias-label-primary);
+  --muted: var(--dsw-alias-label-secondary);
+  --line: var(--dsw-alias-border-l1);
+  --accent: var(--dsw-alias-brand-primary);
+  --wash: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  container: shiguang / inline-size;
+  flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; min-width: 0;
+  overflow: auto; overscroll-behavior: contain; background: var(--dsw-alias-bg-base);
+  color: var(--ink); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.sg, .sg * { box-sizing: border-box; }
+.sg .wrap { max-width: 1040px; margin: auto; padding: clamp(12px, 4cqi, 40px); }
+.sg .row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sg h2 { margin: 0 auto 0 0; font: 600 26px/1.5 'Songti SC', 'STSong', serif; letter-spacing: .1em; }
+.sg h3 { margin: 22px 0 10px; font-size: 15px; font-weight: 600; }
+.sg :is(button, input, textarea) {
+  min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 9px;
+  color: inherit; background: var(--paper); padding: 6px 10px; font: inherit;
+}
+.sg button { font-size: 13px; cursor: pointer; }
+.sg button:disabled { opacity: .5; cursor: not-allowed; }
+.sg button:enabled:hover { background: var(--wash); border-color: var(--accent); }
+.sg :is(button, input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sg :is(button.active, button.primary) { background: var(--wash); border-color: var(--accent); font-weight: 600; }
+.sg button.primary { margin-left: auto; padding-inline: 22px; }
+.sg button.primary:enabled:hover { background: color-mix(in srgb, var(--accent) 23%, var(--paper)); }
+.sg :is(.composer, .panel, article) { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.sg .composer { margin: 18px 0 24px; }
+.sg .composer:focus-within { border-color: var(--accent); }
+.sg textarea { display: block; width: 100%; min-height: 116px; resize: vertical; line-height: 1.9; font-size: 15px; }
+.sg .composer textarea { padding: 4px; border: 0; margin-bottom: 14px; }
+.sg .composer textarea:focus-visible { outline: none; }
+.sg .composer .row { border-top: 1px solid var(--line); padding-top: 12px; }
+.sg .layout { display: grid; grid-template-columns: 278px minmax(0, 1fr); gap: 24px; align-items: start; }
+.sg :is(main, aside) { min-width: 0; }
+.sg .panel { margin-bottom: 12px; }
+.sg .panel .row { justify-content: space-between; font-weight: 600; }
+.sg .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.sg .grid span { font-size: 12px; color: var(--muted); padding-bottom: 4px; }
+.sg .grid button { position: relative; padding: 0; height: 34px; }
+.sg .grid button:not(.active):not(:hover) { border-color: transparent; }
+.sg .grid button.today { text-decoration: underline; text-underline-offset: 2px; font-weight: 700; }
+.sg .grid button[data-count]:not([data-count='0']):not([data-count=''])::after {
+  content: ''; position: absolute; bottom: 2px; left: calc(50% - 2px);
+  width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+}
+.sg aside p { font-size: 13px; color: var(--muted); margin: 14px 0 8px; }
+.sg button.tag { border-radius: 20px; padding: 3px 10px; margin: 3px 4px 0 0; font-size: 12px; }
+.sg button.tag:not(.active) { background: var(--dsw-alias-bg-layer-2); }
+.sg main > .row { margin-bottom: 10px; }
+.sg main > .row input { flex: 1 1 150px; }
+.sg article { margin-bottom: 12px; padding: 18px 20px; }
+.sg article .row { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sg article .row > :first-child { margin-right: auto; }
+.sg article .row button { padding: 3px 7px; font-size: 12px; }
+.sg article p { white-space: pre-wrap; margin: 12px 0 8px; font-size: 15px; line-height: 1.95; letter-spacing: .02em; }
+.sg .empty { text-align: center; padding: 44px 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+.sg .error { margin-block: 10px; color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
+@container shiguang (max-width: 720px) {
+  .sg .layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .sg .grid { max-width: 380px; margin-inline: auto; }
+  .sg .panel .row { max-width: 380px; margin-inline: auto; }
+  .sg :is(.composer, .panel, article) { padding: 12px; }
+}
+@container shiguang (max-width: 360px) {
+  .sg .grid { gap: 1px; }
+  .sg button.primary { padding-inline: 12px; }
+  .sg .wrap > .row h2 { width: 100%; }
+}

@@ -1,0 +1,134 @@
+const React = require('react')
+const {useState: state, useRef, useEffect, useMemo} = React
+const id = 'dsh-shiguang'
+const pad = n => String(n).padStart(2,'0')
+const local = (d=new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
+const tags = s => [...new Set(s.match(/#[\p{L}\p{N}_-]+/gu)||[])]
+const time = n => new Date(n.createdAt).toLocaleTimeString('zh-CN',{hour12:false})
+const words = {
+  title:'拾光', backup:'备份', restore:'导入备份', export:'导出当前列表', reload:'重新加载',
+  prompt:'此刻，想记下什么？用 #标签 整理想法', hint:'Shift + Enter 换行', save:'记录 ↵',
+  today:'今天', back:'回到今天', date:'记录日期', search:'搜索全部记录', empty:'还没有记录',
+  day:'按日', all:'全部', star:'收藏', trash:'回收站', copy:'复制', edit:'编辑', remove:'删除',
+  undo:'恢复', cancel:'取消', update:'保存修改', merge:'仅导入本地不存在的记录，继续吗？', invalid:'无法识别此备份',
+  month:'本月', days:'天', count:'条', next:'下个月', prev:'上个月', clear:'清除', copied:'已复制', more:'显示更多'
+}
+function download(ext, content){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}))
+  a.download=`shiguang-${local()}.${ext}`
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function Icon({size=18}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/></svg>
+}
+function Page({rpc,t}){
+  const [db,setDB]=state(null), [busy,lock]=state(false), [error,fail]=state(''), [notice,tell]=state('')
+  const [date,select]=state(()=>local()), [month,turn]=state(date.slice(0,7)), [target,setTarget]=state('')
+  const [mode,view]=state('day'), [query,search]=state(''), [tag,filter]=state(''), [limit,show]=state(60)
+  const [edit,change]=state(null), input=useRef(), file=useRef(), pending=useRef(false)
+  const [draft,write]=state(()=>{try{return sessionStorage.getItem(id)||''}catch{return ''}})
+  function type(s){write(s);try{sessionStorage.setItem(id,s)}catch{}}
+  async function transact(notes,done){
+    if(pending.current)return
+    pending.current=true; lock(true); fail(''); tell('')
+    try{
+      const res=await rpc(notes ? {action:'save',revision:db.revision,notes} : {action:'load'})
+      if(!res.ok)throw Error(res.error.message)
+      setDB(res.value); done?.()
+    }catch(e){fail(String(e.message))}finally{pending.current=false;lock(false)}
+  }
+  useEffect(()=>{transact()},[])
+  function open(m,d=date,q='',key=''){
+    view(m);select(d);turn(d.slice(0,7));search(q);filter(key);show(60)
+  }
+  function add(){
+    if(!draft.trim()||!db||busy)return
+    const now=new Date(), stamp=now.toISOString(), d=target||local(now)
+    const n={id:crypto.randomUUID(),content:draft,date:d,createdAt:stamp,updatedAt:stamp,isFavorite:false,deletedAt:null}
+    transact([n,...db.notes],()=>{type('');setTarget('');open('day',d);input.current?.focus()})
+  }
+  function update(n,patch,done){
+    transact(db.notes.map(x=>x.id===n.id?{...n,...patch,updatedAt:new Date().toISOString()}:x),done)
+  }
+  async function restore(f){
+    if(!f)return
+    try{
+      const data=JSON.parse(await f.text())
+      if(data.format!=='shiguang-1'||!Array.isArray(data.notes))throw Error(t('invalid'))
+      const ids=new Set(db.notes.map(n=>n.id)), extra=data.notes.filter(n=>!ids.has(n.id))
+      if(extra.length && window.confirm(`${extra.length} ${t('count')} · ${t('merge')}`))transact([...db.notes,...extra],()=>open('all'))
+      else if(!extra.length)tell(`+0 ${t('count')}`)
+    }catch(e){fail(e.message)}
+  }
+  const {counts,topics,sorted}=useMemo(()=>{
+    const counts={},topics=new Map()
+    for(const n of db?.notes||[])if(!n.deletedAt){
+      counts[n.date]=(counts[n.date]||0)+1
+      for(const k of tags(n.content))topics.set(k,(topics.get(k)||0)+1)
+    }
+    const sorted=[...(db?.notes||[])].sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt))
+    return {counts,topics,sorted}
+  },[db])
+  const list=useMemo(()=>sorted.filter(n=>Boolean(n.deletedAt)===(mode==='trash') && (mode!=='day'||date===n.date) && (mode!=='star'||n.isFavorite) && (!tag||tags(n.content).includes(tag)) && n.content.toLowerCase().includes(query.trim().toLowerCase())),[sorted,date,mode,tag,query])
+  const [y,m]=month.split('-').map(Number), today=local()
+  const shift=k=>turn(local(new Date(y,m-1+k,1)).slice(0,7))
+  const days=Object.keys(counts).filter(d=>d.startsWith(month))
+  const chip=k=><button className="tag" key={k} onClick={()=>open('all',date,'',k)}>{k}</button>
+  return <div className="sg"><style>{css}</style><div className="wrap">
+    <div className="row"><h2>{t('title')}</h2><span role="status">{notice}</span>
+      <button disabled={!db||busy} onClick={()=>download('json',JSON.stringify({format:'shiguang-1',notes:db.notes}))}>{t('backup')}</button>
+      <button disabled={!db||busy} onClick={()=>file.current.click()}>{t('restore')}</button>
+      <input hidden type="file" accept=".json" ref={file} onChange={e=>{restore(e.target.files[0]);e.target.value=''}}/>
+      <button disabled={!list.length} onClick={()=>download('md',list.map(n=>`## ${n.date} ${time(n)}\n\n${n.content}`).join('\n\n'))}>{t('export')}</button>
+    </div>
+    {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
+    {busy&&<progress/>}
+    <div className="composer">
+      <textarea autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
+        if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();if(!e.repeat)add()}
+      }}/>
+      <div className="row"><input type="date" aria-label={t('date')} value={target||today} onChange={e=>setTarget(e.target.value)}/>
+        {target&&<button onClick={()=>setTarget('')}>{t('today')}</button>}<small>{t('hint')}</small>
+        <button className="primary" disabled={!draft.trim()||busy||!db} onClick={add}>{t('save')}</button></div>
+    </div>
+    <div className="layout"><aside><div className="panel">
+      <div className="row"><button aria-label={t('prev')} onClick={()=>shift(-1)}>‹</button>{month}<button aria-label={t('next')} onClick={()=>shift(1)}>›</button></div>
+      <div className="grid">{[...'日一二三四五六'].map(s=><span key={s}>{s}</span>)}
+        {Array.from({length:new Date(y,m-1,1).getDay()},(_,i)=><span key={i}/>)}
+        {Array.from({length:new Date(y,m,0).getDate()},(_,i)=>{
+          const d=`${month}-${pad(i+1)}`, count=counts[d]||0
+          return <button key={d} title={`${d} · ${count} ${t('count')}`} data-count={count} className={`${today===d?'today':''} ${date===d&&mode==='day'?'active':''}`} onClick={()=>open('day',d)}>{i+1}</button>
+        })}</div>
+      <p>{t('month')} · {days.length} {t('days')} / {days.reduce((sum,d)=>sum+counts[d],0)} {t('count')}</p>
+      <button onClick={()=>open('day',local())}>{t('back')}</button></div>
+      {[...topics].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k])=>chip(k))}</aside>
+      <main><div className="row"><input type="search" placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/>
+        {tag&&<button onClick={()=>filter('')}>{tag} ×</button>}</div>
+        <div className="row">{['day','all','star','trash'].map(k=><button key={k} className={mode===k?'active':''} onClick={()=>open(k)}>{t(k)}</button>)}</div>
+        <h3>{mode==='day'?date:t(mode)} · {list.length} {t('count')}</h3>
+        {db&&!list.length&&<div className="empty">{t('empty')}</div>}
+        {list.slice(0,limit).map(n=><article key={n.id}>
+          {edit?.id===n.id?<><textarea value={edit.content} onChange={e=>change({...edit,content:e.target.value})}/>
+            <div className="row"><input type="date" value={edit.date} onChange={e=>change({...edit,date:e.target.value})}/><button onClick={()=>change(null)}>{t('cancel')}</button>
+            <button disabled={busy||!edit.content.trim()||!edit.date} onClick={()=>update(n,edit,()=>{change(null);open('day',edit.date)})}>{t('update')}</button></div></>:<>
+          <div className="row"><button onClick={()=>open('day',n.date)}>{mode!=='day'&&n.date+' '}{time(n)}</button>
+            {n.deletedAt?<button disabled={busy} onClick={()=>update(n,{deletedAt:null})}>{t('undo')}</button>:<>
+            <button title={t('star')} disabled={busy} onClick={()=>update(n,{isFavorite:!n.isFavorite})}>{n.isFavorite?'★':'☆'}</button>
+            <button onClick={async()=>{try{await navigator.clipboard.writeText(n.content);tell(t('copied'))}catch(e){fail(e.message)}}}>{t('copy')}</button>
+            <button disabled={busy} onClick={()=>change(n)}>{t('edit')}</button>
+            <button disabled={busy} onClick={()=>update(n,{deletedAt:new Date().toISOString()})}>{t('remove')}</button></>}
+          </div><p>{n.content}</p>{tags(n.content).map(chip)}</>}
+        </article>)}
+        {limit<list.length&&<button onClick={()=>show(limit+60)}>{t('more')}</button>}
+      </main></div></div></div>
+}
+const plugin={inject:['slots','locale','connection'],apply(ctx){
+  const ns=id+'-page'
+  ctx.effect(()=>ctx.locale.register(ns,'zh',words))
+  ctx.effect(()=>ctx.locale.register(ns,'en',{...words,title:'Shiguang',save:'Save ↵',day:'Day',all:'All',trash:'Trash',star:'Favorites',search:'Search notes',prompt:'Write a note…',hint:'Shift + Enter for a new line',edit:'Edit',remove:'Delete',copy:'Copy',undo:'Restore',backup:'Backup',restore:'Import',export:'Export list',back:'Today',update:'Save',cancel:'Cancel',empty:'No notes',reload:'Reload',today:'Today',date:'Note date',merge:'Import only missing entries?',invalid:'Invalid backup',month:'This month',days:'days',count:'notes',next:'Next month',prev:'Previous month',copied:'Copied',more:'Show more'}))
+  const t=ctx.locale.bind(ns)
+  const rpc=data=>ctx.connection.rpc.call('/api','shiguang.notes',data)
+  ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:8,label:()=>t('title')},Icon))
+  ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},()=> <Page t={t} rpc={rpc}/>))
+}}
