@@ -1,5 +1,6 @@
-import { mkdirSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { existsSync, mkdirSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
 export const inject = ['connection']
@@ -60,6 +61,18 @@ function request(db, input) {
   return { ok: true, value: { revision: result.revision, notes: input.notes } }
 }
 
+function profileDirectory() {
+  const explicit = process.env.DSH_PROFILE_DIR
+  if (explicit && isAbsolute(explicit)) return explicit
+  // Desktop may expose DSH_PROFILE_DIR only to child processes. Walk the
+  // installed package's ancestors, including nested pnpm node_modules.
+  for (let dir = dirname(fileURLToPath(import.meta.url)); dir !== dirname(dir); dir = dirname(dir)) {
+    if (basename(dir) !== 'node_modules') continue
+    const root = dirname(dir)
+    if (existsSync(join(root, 'cordis.yml')) && existsSync(join(root, 'cordis.patch.yml'))) return root
+  }
+}
+
 async function handle(_endpoint, input, signal, peer) {
   if (peer?.principal?.kind !== 'owner') return failure('FORBIDDEN', '仅允许所有者访问笔记。')
   if (signal.aborted) return failure('CANCELLED', '请求已取消。')
@@ -73,7 +86,7 @@ async function handle(_endpoint, input, signal, peer) {
     return failure('INVALID_INPUT', '不支持的笔记操作。')
   }
   try {
-    const profile = process.env.DSH_PROFILE_DIR
+    const profile = profileDirectory()
     if (!profile || !isAbsolute(profile)) return failure('STORAGE_ERROR', '无法定位 DSH 配置目录。')
     const dir = join(profile, 'data', 'dsh-shiguang')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
