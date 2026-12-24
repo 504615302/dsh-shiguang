@@ -24,11 +24,17 @@ function fixture(t) {
   let handler
   assert.deepEqual(inject, ['connection'])
   apply({
-    connection: { rpc: { handle(channel, run) {
-      assert.equal(channel, '/dsh-shiguang')
-      handler = run
-      return async () => { handler = undefined }
-    } } },
+    inject(deps, ready) {
+      assert.deepEqual(deps, ['connection', 'webServer'])
+      ready({
+        get(key) { return key === 'profileContext' ? { dir: profile.path } : undefined },
+        connection: { rpc: { handle(channel, run) {
+          assert.equal(channel, '/dsh-shiguang')
+          handler = run
+          return async () => { handler = undefined }
+        } } },
+      })
+    },
   })
   t.after(async () => { assert.equal((await handler('other')).error.code, 'NOT_FOUND') })
   return (input, kind = 'owner', signal = new AbortController().signal) =>

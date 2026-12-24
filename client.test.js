@@ -17,7 +17,7 @@ test('面板 → RPC → SQLite：输入、补录、日历、删除与恢复',as
   const slots={}
   const effect=f=>f()
   const routes=new Map([['/api',null]])
-  apply({effect,connection:{rpc:{handle(path,fn){assert.ok(!routes.has(path));routes.set(path,fn)}}}})
+  apply({inject(deps,ready){assert.deepEqual(deps,['connection','webServer']);ready({get:()=>({dir:dir.path}),connection:{rpc:{handle(path,fn){assert.ok(!routes.has(path));routes.set(path,fn)}}}})}})
   globalThis.window={__ModuleLoader__:{load(mod){plugin=mod.factory(createRequire(import.meta.url))}}}
   await import('./client.js')
   plugin.apply({effect,locale:{register(_,lang,d){if(lang==='zh')dict=d},bind:()=>k=>dict[k]},

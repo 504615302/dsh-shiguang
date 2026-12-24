@@ -61,8 +61,8 @@ function request(db, input) {
   return { ok: true, value: { revision: result.revision, notes: input.notes } }
 }
 
-function profileDirectory() {
-  const explicit = process.env.DSH_PROFILE_DIR
+function profileDirectory(runtimeDir) {
+  const explicit = runtimeDir || process.env.DSH_PROFILE_DIR
   if (explicit && isAbsolute(explicit)) return explicit
   // Desktop may expose DSH_PROFILE_DIR only to child processes. Walk the
   // installed package's ancestors, including nested pnpm node_modules.
@@ -73,7 +73,7 @@ function profileDirectory() {
   }
 }
 
-async function handle(_endpoint, input, signal, peer) {
+async function handle(_endpoint, input, signal, peer, runtimeDir) {
   if (peer?.principal?.kind !== 'owner') return failure('FORBIDDEN', '仅允许所有者访问笔记。')
   if (signal.aborted) return failure('CANCELLED', '请求已取消。')
   if (input?.action === 'save') {
@@ -86,7 +86,7 @@ async function handle(_endpoint, input, signal, peer) {
     return failure('INVALID_INPUT', '不支持的笔记操作。')
   }
   try {
-    const profile = profileDirectory()
+    const profile = profileDirectory(runtimeDir)
     if (!profile || !isAbsolute(profile)) return failure('STORAGE_ERROR', '无法定位 DSH 配置目录。')
     const dir = join(profile, 'data', 'dsh-shiguang')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -103,6 +103,11 @@ async function handle(_endpoint, input, signal, peer) {
 
 export function apply(ctx) {
   // The shared /api interceptor belongs to Harness. handle owns its lifecycle.
-  ctx.connection.rpc.handle('/dsh-shiguang', (name, ...args) =>
-    name === 'notes' ? handle(name, ...args) : Promise.resolve(failure('NOT_FOUND', '未知接口。')))
+  // Wait for the web server before registering its HTTP route.
+  ctx.inject(['connection', 'webServer'], scope => {
+    scope.connection.rpc.handle('/dsh-shiguang', (name, ...args) =>
+      name === 'notes'
+        ? handle(name, ...args, scope.get('profileContext')?.dir)
+        : Promise.resolve(failure('NOT_FOUND', '未知接口。')))
+  })
 }

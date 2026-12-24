@@ -11,14 +11,20 @@ test('桌面安装无 DSH_PROFILE_DIR 时保存并重载，配置间隔离', asy
   delete process.env.DSH_PROFILE_DIR
   async function loadPlugin(name, version) {
     const root = join(temp.path, 'profiles', name)
-    const dir = join(root, 'node_modules', 'dsh-shiguang')
+    const dir = join(temp.path, 'linked-source', name)
+    mkdirSync(root, { recursive: true })
     mkdirSync(dir, { recursive: true })
     for (const file of ['cordis.yml','cordis.patch.yml']) writeFileSync(join(root,file),'[]')
     const entry = join(dir,'index.mjs')
     copyFileSync(new URL('./index.js',import.meta.url), entry)
     const mod = await import(pathToFileURL(entry).href + '?v=' + version)
     let call
-    mod.apply({connection:{rpc:{handle(_,fn){call=fn}}}})
+    mod.apply({
+      inject(deps,ready){
+        assert.deepEqual(deps,['connection','webServer'])
+        ready({get:key=>key==='profileContext'?{dir:root}:undefined,connection:{rpc:{handle(_,fn){call=fn}}}})
+      },
+    })
     return input => call('notes',input,new AbortController().signal,{principal:{kind:'owner'}})
   }
   const rpc = await loadPlugin('desktop',1)
