@@ -16,13 +16,15 @@ test('面板 → RPC → SQLite：输入、补录、日历、删除与恢复',as
   let handler,plugin,ui,dict
   const slots={}
   const effect=f=>f()
-  apply({effect,connection:{rpc:{intercept(_,match,fn){handler=fn}}}})
+  const routes=new Map([['/api',null]])
+  apply({effect,connection:{rpc:{handle(path,fn){assert.ok(!routes.has(path));routes.set(path,fn)}}}})
   globalThis.window={__ModuleLoader__:{load(mod){plugin=mod.factory(createRequire(import.meta.url))}}}
   await import('./client.js')
   plugin.apply({effect,locale:{register(_,lang,d){if(lang==='zh')dict=d},bind:()=>k=>dict[k]},
     slots:{inject:(_,fn)=>fn(),register:(meta,component)=>{slots[meta.name]=component}},
     connection:{rpc:{call(channel,key,payload){
-      assert.equal(channel,'/api');assert.equal(key,'shiguang.notes')
+      assert.equal(channel,'/dsh-shiguang');assert.equal(key,'notes')
+      handler=routes.get(channel)
       return handler(key,payload,new AbortController().signal,{principal:{kind:'owner'}})
     }}}})
   await act(async()=>{ui=create(React.createElement(slots.main))})

@@ -21,21 +21,18 @@ function fixture(t) {
     else process.env.DSH_PROFILE_DIR = previous
     profile.remove()
   })
-  let handler, dispose
+  let handler
   assert.deepEqual(inject, ['connection'])
   apply({
-    effect(register) { dispose = register() },
-    connection: { rpc: { intercept(channel, matches, run) {
-      assert.equal(channel, '/api')
-      assert.equal(matches('shiguang.notes'), true)
-      assert.equal(matches('other'), false)
+    connection: { rpc: { handle(channel, run) {
+      assert.equal(channel, '/dsh-shiguang')
       handler = run
       return async () => { handler = undefined }
     } } },
   })
-  t.after(async () => { await dispose(); assert.equal(handler, undefined) })
+  t.after(async () => { assert.equal((await handler('other')).error.code, 'NOT_FOUND') })
   return (input, kind = 'owner', signal = new AbortController().signal) =>
-    handler('shiguang.notes', input, signal, { principal: { kind } })
+    handler('notes', input, signal, { principal: { kind } })
 }
 
 test('SQLite persists full notes across connections and rejects stale writes', async t => {

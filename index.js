@@ -89,5 +89,7 @@ async function handle(_endpoint, input, signal, peer) {
 }
 
 export function apply(ctx) {
-  ctx.effect(() => ctx.connection.rpc.intercept('/api', name => name === 'shiguang.notes', handle))
+  // The shared /api interceptor belongs to Harness. handle owns its lifecycle.
+  ctx.connection.rpc.handle('/dsh-shiguang', (name, ...args) =>
+    name === 'notes' ? handle(name, ...args) : Promise.resolve(failure('NOT_FOUND', '未知接口。')))
 }

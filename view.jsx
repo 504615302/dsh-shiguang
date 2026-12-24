@@ -128,7 +128,7 @@ const plugin={inject:['slots','locale','connection'],apply(ctx){
   ctx.effect(()=>ctx.locale.register(ns,'zh',words))
   ctx.effect(()=>ctx.locale.register(ns,'en',{...words,title:'Shiguang',save:'Save ↵',day:'Day',all:'All',trash:'Trash',star:'Favorites',search:'Search notes',prompt:'Write a note…',hint:'Shift + Enter for a new line',edit:'Edit',remove:'Delete',copy:'Copy',undo:'Restore',backup:'Backup',restore:'Import',export:'Export list',back:'Today',update:'Save',cancel:'Cancel',empty:'No notes',reload:'Reload',today:'Today',date:'Note date',merge:'Import only missing entries?',invalid:'Invalid backup',month:'This month',days:'days',count:'notes',next:'Next month',prev:'Previous month',copied:'Copied',more:'Show more'}))
   const t=ctx.locale.bind(ns)
-  const rpc=data=>ctx.connection.rpc.call('/api','shiguang.notes',data)
+  const rpc=data=>ctx.connection.rpc.call('/dsh-shiguang','notes',data)
   ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:8,label:()=>t('title')},Icon))
   ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},()=> <Page t={t} rpc={rpc}/>))
 }}
