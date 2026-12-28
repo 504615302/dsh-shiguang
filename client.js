@@ -53,6 +53,36 @@ function download(ext, content) {
 function Icon({ size = 18 }) {
   return /* @__PURE__ */ React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("rect", { x: "3", y: "5", width: "18", height: "16", rx: "4" }), /* @__PURE__ */ React.createElement("path", { d: "M7 3v4m10-4v4M3 10h18" }), /* @__PURE__ */ React.createElement("circle", { cx: "15.5", cy: "15.5", r: "1.6", fill: "currentColor" }));
 }
+function Assistant({ job, t, rpc, close, apply, busy }) {
+  const modal = useRef(), [result, setResult] = state(""), [working, setWorking] = state(false), [err, setErr] = state("");
+  useEffect(() => {
+    const node = modal.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
+  async function run() {
+    setWorking(true);
+    setErr("");
+    try {
+      const res = await rpc({ action: job.note ? "polish" : "weekly", entries: job.entries });
+      if (!res.ok) throw Error(res.error.message);
+      setResult(res.value);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setWorking(false);
+    }
+  }
+  return /* @__PURE__ */ React.createElement("dialog", { ref: modal, "aria-label": t(job.note ? "polish" : "weekly"), onCancel: close, style: { width: "min(560px,90vw)", maxHeight: "85vh", border: "1px solid #8885", borderRadius: 16, padding: 22, background: "Canvas", color: "CanvasText" } }, /* @__PURE__ */ React.createElement("strong", null, "\u2726 ", t(job.note ? "polish" : "weekly")), /* @__PURE__ */ React.createElement("p", null, job.range, " \xB7 ", job.entries.length, " ", t("count")), /* @__PURE__ */ React.createElement("div", { style: { maxHeight: "23vh", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, job.entries.map((n, i) => /* @__PURE__ */ React.createElement("p", { key: i }, !job.note && n.date + " \xB7 ", n.content))), result ? /* @__PURE__ */ React.createElement("textarea", { "aria-label": t("preview"), style: { width: "100%", height: "30vh", marginBlock: 12 }, value: result, onChange: (e) => setResult(e.target.value) }) : /* @__PURE__ */ React.createElement("p", null, t("privacy")), err && /* @__PURE__ */ React.createElement("p", { role: "alert" }, err), /* @__PURE__ */ React.createElement("div", { className: "row", style: { flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("button", { onClick: close }, t("closeAI")), result ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: async (e) => {
+    const b = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(result);
+      b.textContent = t("copied");
+    } catch {
+      setErr(t("manual"));
+    }
+  } }, t("copy")), job.note ? /* @__PURE__ */ React.createElement("button", { className: "primary", disabled: busy || !result.trim(), onClick: () => apply(result) }, t("adopt")) : /* @__PURE__ */ React.createElement("button", { className: "primary", onClick: () => download("md", job.range + "\n\n" + result) }, "Markdown \u2193")) : /* @__PURE__ */ React.createElement("button", { className: "primary", disabled: working, onClick: run }, t(working ? "working" : "generate"))));
+}
 function Page({ rpc, t }) {
   const [db, setDB] = state(null), [busy, lock] = state(false), [error, fail] = state(""), [notice, tell] = state("");
   const [date, select] = state(() => local()), [month, turn] = state(date.slice(0, 7)), [target, setTarget] = state("");
@@ -140,8 +170,19 @@ function Page({ rpc, t }) {
   const [y, m] = month.split("-").map(Number), today = local();
   const shift = (k) => turn(local(new Date(y, m - 1 + k, 1)).slice(0, 7));
   const days = Object.keys(counts).filter((d) => d.startsWith(month));
+  const [job, setJob] = state(null);
+  const week = () => {
+    const day = /* @__PURE__ */ new Date(date + "T12:00:00");
+    day.setDate(day.getDate() - (day.getDay() + 6) % 7);
+    const start = local(day);
+    day.setDate(day.getDate() + 6);
+    const end = local(day);
+    const entries = sorted.filter((n) => !n.deletedAt && n.date >= start && n.date <= end).reverse().map(({ date: date2, content }) => ({ date: date2, content }));
+    if (!entries.length) return tell(t("emptyWeek"));
+    setJob({ range: start + " \u2013 " + end, entries });
+  };
   const chip = (k) => /* @__PURE__ */ React.createElement("button", { className: "tag", key: k, onClick: () => open("all", date, "", k) }, k);
-  return /* @__PURE__ */ React.createElement("div", { className: "sg" }, /* @__PURE__ */ React.createElement("style", null, css), /* @__PURE__ */ React.createElement("div", { className: "wrap" }, /* @__PURE__ */ React.createElement("div", { className: "row toolbar" }, /* @__PURE__ */ React.createElement("h2", null, /* @__PURE__ */ React.createElement(Icon, { size: 23 }), t("title")), /* @__PURE__ */ React.createElement("span", { role: "status" }, notice), /* @__PURE__ */ React.createElement("label", { className: "find" }, /* @__PURE__ */ React.createElement("svg", { width: "16", height: "16", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: "1.8" }, /* @__PURE__ */ React.createElement("circle", { cx: "8", cy: "8", r: "6" }), /* @__PURE__ */ React.createElement("path", { d: "m13 13 5 5" })), /* @__PURE__ */ React.createElement("input", { type: "search", "aria-label": t("search"), placeholder: t("search"), value: query, onChange: (e) => open(mode === "day" ? "all" : mode, date, e.target.value, tag) })), /* @__PURE__ */ React.createElement("details", { onBlur: (e) => {
+  return /* @__PURE__ */ React.createElement("div", { className: "sg" }, /* @__PURE__ */ React.createElement("style", null, css), /* @__PURE__ */ React.createElement("div", { className: "wrap" }, /* @__PURE__ */ React.createElement("div", { className: "row toolbar" }, /* @__PURE__ */ React.createElement("h2", null, /* @__PURE__ */ React.createElement(Icon, { size: 23 }), t("title")), /* @__PURE__ */ React.createElement("span", { role: "status" }, notice), /* @__PURE__ */ React.createElement("label", { className: "find" }, /* @__PURE__ */ React.createElement("svg", { width: "16", height: "16", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: "1.8" }, /* @__PURE__ */ React.createElement("circle", { cx: "8", cy: "8", r: "6" }), /* @__PURE__ */ React.createElement("path", { d: "m13 13 5 5" })), /* @__PURE__ */ React.createElement("input", { type: "search", "aria-label": t("search"), placeholder: t("search"), value: query, onChange: (e) => open(mode === "day" ? "all" : mode, date, e.target.value, tag) })), /* @__PURE__ */ React.createElement("button", { disabled: !db || busy, onClick: week }, "\u2726 ", t("weekly")), /* @__PURE__ */ React.createElement("details", { onBlur: (e) => {
     if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
   }, onKeyDown: (e) => {
     if (e.key === "Escape") {
@@ -155,7 +196,10 @@ function Page({ rpc, t }) {
     e.target.value = "";
   } }), /* @__PURE__ */ React.createElement("button", { disabled: !list.length, onClick: () => download("md", list.map((n) => `## ${n.date} ${time(n)}
 
-${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.createElement("p", { role: "alert", className: "error" }, error, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => transact(void 0, () => change(null)) }, t("reload"))), db?.mode && /* @__PURE__ */ React.createElement("p", { role: "status" }, t(db.mode === "pending" ? "pendingMode" : "jsonMode")), busy && /* @__PURE__ */ React.createElement("progress", null), /* @__PURE__ */ React.createElement("div", { className: "composer" }, /* @__PURE__ */ React.createElement("textarea", { rows: 2, autoFocus: true, ref: input, placeholder: t("prompt"), value: draft, readOnly: busy && !!db, onChange: (e) => type(e.target.value), onKeyDown: (e) => {
+${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.createElement("p", { role: "alert", className: "error" }, error, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => transact(void 0, () => change(null)) }, t("reload"))), db?.mode && /* @__PURE__ */ React.createElement("p", { role: "status" }, t(db.mode === "pending" ? "pendingMode" : "jsonMode")), job && /* @__PURE__ */ React.createElement(Assistant, { job, t, rpc, busy, close: () => setJob(null), apply: (content) => {
+    change({ ...job.note, content });
+    setJob(null);
+  } }), busy && /* @__PURE__ */ React.createElement("progress", null), /* @__PURE__ */ React.createElement("div", { className: "composer" }, /* @__PURE__ */ React.createElement("textarea", { rows: 2, autoFocus: true, ref: input, placeholder: t("prompt"), value: draft, readOnly: busy && !!db, onChange: (e) => type(e.target.value), onKeyDown: (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       e.preventDefault();
       if (!e.repeat) add();
@@ -176,10 +220,11 @@ ${n.content}`).join("\n\n")) }, t("export"))))), error && /* @__PURE__ */ React.
     } catch (e) {
       fail(e.message);
     }
-  } }, t("copy")), /* @__PURE__ */ React.createElement("button", { disabled: busy, onClick: () => change(n) }, t("edit")), /* @__PURE__ */ React.createElement("button", { disabled: busy, onClick: () => update(n, { deletedAt: (/* @__PURE__ */ new Date()).toISOString() }) }, t("remove")))), /* @__PURE__ */ React.createElement("p", null, n.content.split(/(#[\p{L}\p{N}_-]+)/gu).map((part, i) => i % 2 ? /* @__PURE__ */ React.createElement("button", { key: i, className: "inlineTag", onClick: () => open("all", date, "", part) }, part) : part))))), limit < list.length && /* @__PURE__ */ React.createElement("button", { onClick: () => show(limit + 60) }, t("more"))))));
+  } }, t("copy")), /* @__PURE__ */ React.createElement("button", { disabled: busy || !!edit, onClick: () => setJob({ note: n, range: n.date, entries: [{ date: n.date, content: n.content }] }) }, "\u2726 ", t("polish")), /* @__PURE__ */ React.createElement("button", { disabled: busy, onClick: () => change(n) }, t("edit")), /* @__PURE__ */ React.createElement("button", { disabled: busy, onClick: () => update(n, { deletedAt: (/* @__PURE__ */ new Date()).toISOString() }) }, t("remove")))), /* @__PURE__ */ React.createElement("p", null, n.content.split(/(#[\p{L}\p{N}_-]+)/gu).map((part, i) => i % 2 ? /* @__PURE__ */ React.createElement("button", { key: i, className: "inlineTag", onClick: () => open("all", date, "", part) }, part) : part))))), limit < list.length && /* @__PURE__ */ React.createElement("button", { onClick: () => show(limit + 60) }, t("more"))))));
 }
 const plugin = { inject: ["slots", "locale", "connection"], apply(ctx) {
   const ns = id + "-page";
+  Object.assign(words, { weekly: "\u751F\u6210\u5468\u62A5", polish: "AI \u4F18\u5316\u8BED\u8A00", privacy: "\u751F\u6210\u65F6\u4F1A\u5C06\u4EE5\u4E0A\u5185\u5BB9\u53D1\u9001\u81F3 Harness \u9ED8\u8BA4\u6A21\u578B\uFF0C\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\u3002\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u64A4\u9500\u5DF2\u53D1\u9001\u7684\u8BF7\u6C42\u3002", preview: "\u53EF\u7F16\u8F91\u7684 AI \u8349\u7A3F", generate: "\u5F00\u59CB\u751F\u6210", working: "\u6B63\u5728\u751F\u6210\u2026", adopt: "\u653E\u5165\u7F16\u8F91\u6846", emptyWeek: "\u6240\u9009\u65E5\u671F\u6240\u5728\u5468\u6CA1\u6709\u8BB0\u5F55", closeAI: "\u5173\u95ED", manual: "\u8BF7\u624B\u52A8\u9009\u62E9\u5E76\u590D\u5236\u6587\u672C\u3002" });
   words.jsonMode = "JSON \u517C\u5BB9\u6A21\u5F0F \xB7 \u8BB0\u5F55\u4FDD\u5B58\u5728\u672C\u673A\uFF0CSQLite \u53EF\u7528\u540E\u81EA\u52A8\u8FC1\u79FB\u3002";
   words.pendingMode = "JSON \u517C\u5BB9\u6A21\u5F0F \xB7 \u65E7\u6570\u636E\u5E93\u6682\u4E0D\u53EF\u8BFB\uFF0C\u5F53\u524D\u4EC5\u663E\u793A\u548C\u5907\u4EFD\u517C\u5BB9\u6A21\u5F0F\u4E0B\u7684\u8BB0\u5F55\u3002SQLite \u6062\u590D\u540E\u81EA\u52A8\u5408\u5E76\u3002";
   ctx.effect(() => ctx.locale.register(ns, "zh", words));

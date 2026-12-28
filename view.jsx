@@ -22,6 +22,28 @@ function download(ext, content){
 function Icon({size=18}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/></svg>
 }
+function Assistant({job,t,rpc,close,apply,busy}){
+  const modal=useRef(), [result,setResult]=state(''), [working,setWorking]=state(false), [err,setErr]=state('')
+  useEffect(()=>{const node=modal.current;node?.showModal();return ()=>node?.close()},[])
+  async function run(){
+    setWorking(true);setErr('')
+    try{
+      const res=await rpc({action:job.note?'polish':'weekly',entries:job.entries})
+      if(!res.ok)throw Error(res.error.message)
+      setResult(res.value)
+    }catch(e){setErr(e.message)}finally{setWorking(false)}
+  }
+  return <dialog ref={modal} aria-label={t(job.note?'polish':'weekly')} onCancel={close} style={{width:'min(560px,90vw)',maxHeight:'85vh',border:'1px solid #8885',borderRadius:16,padding:22,background:'Canvas',color:'CanvasText'}}>
+    <strong>✦ {t(job.note?'polish':'weekly')}</strong>
+    <p>{job.range} · {job.entries.length} {t('count')}</p>
+    <div style={{maxHeight:'23vh',overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{job.entries.map((n,i)=><p key={i}>{!job.note&&n.date+' · '}{n.content}</p>)}</div>
+    {result?<textarea aria-label={t('preview')} style={{width:'100%',height:'30vh',marginBlock:12}} value={result} onChange={e=>setResult(e.target.value)}/>:<p>{t('privacy')}</p>}
+    {err&&<p role="alert">{err}</p>}
+    <div className="row" style={{flexWrap:'wrap'}}><button onClick={close}>{t('closeAI')}</button>
+      {result?<><button onClick={async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(result);b.textContent=t('copied')}catch{setErr(t('manual'))}}}>{t('copy')}</button>
+      {job.note?<button className="primary" disabled={busy||!result.trim()} onClick={()=>apply(result)}>{t('adopt')}</button>:<button className="primary" onClick={()=>download('md',job.range+'\n\n'+result)}>Markdown ↓</button>}</>:<button className="primary" disabled={working} onClick={run}>{t(working?'working':'generate')}</button>}</div>
+  </dialog>
+}
 function Page({rpc,t}){
   const [db,setDB]=state(null), [busy,lock]=state(false), [error,fail]=state(''), [notice,tell]=state('')
   const [date,select]=state(()=>local()), [month,turn]=state(date.slice(0,7)), [target,setTarget]=state('')
@@ -74,10 +96,19 @@ function Page({rpc,t}){
   const [y,m]=month.split('-').map(Number), today=local()
   const shift=k=>turn(local(new Date(y,m-1+k,1)).slice(0,7))
   const days=Object.keys(counts).filter(d=>d.startsWith(month))
+  const [job,setJob]=state(null)
+  const week=()=>{
+    const day=new Date(date+'T12:00:00');day.setDate(day.getDate()-(day.getDay()+6)%7)
+    const start=local(day);day.setDate(day.getDate()+6);const end=local(day)
+    const entries=sorted.filter(n=>!n.deletedAt&&n.date>=start&&n.date<=end).reverse().map(({date,content})=>({date,content}))
+    if(!entries.length)return tell(t('emptyWeek'))
+    setJob({range:start+' – '+end,entries})
+  }
   const chip=k=><button className="tag" key={k} onClick={()=>open('all',date,'',k)}>{k}</button>
   return <div className="sg"><style>{css}</style><div className="wrap">
     <div className="row toolbar"><h2><Icon size={23}/>{t('title')}</h2><span role="status">{notice}</span>
       <label className="find"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/></label>
+      <button disabled={!db||busy} onClick={week}>✦ {t('weekly')}</button>
       <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary').focus()}}}>
       <summary aria-label={t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
       <button disabled={!db||busy} onClick={()=>download('json',JSON.stringify({format:'shiguang-1',notes:db.notes}))}>{t('backup')}</button>
@@ -87,6 +118,7 @@ function Page({rpc,t}){
       </div></details></div>
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
     {db?.mode&&<p role="status">{t(db.mode==='pending'?'pendingMode':'jsonMode')}</p>}
+    {job&&<Assistant job={job} t={t} rpc={rpc} busy={busy} close={()=>setJob(null)} apply={content=>{change({...job.note,content});setJob(null)}}/>}
     {busy&&<progress/>}
     <div className="composer">
       <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
@@ -119,6 +151,7 @@ function Page({rpc,t}){
             {n.deletedAt?<button disabled={busy} onClick={()=>update(n,{deletedAt:null})}>{t('undo')}</button>:<>
             <button className="favorite" aria-pressed={n.isFavorite} title={t('star')} disabled={busy} onClick={()=>update(n,{isFavorite:!n.isFavorite})}>{n.isFavorite?'★':'☆'}</button>
             <button onClick={async()=>{try{await navigator.clipboard.writeText(n.content);tell(t('copied'))}catch(e){fail(e.message)}}}>{t('copy')}</button>
+            <button disabled={busy||!!edit} onClick={()=>setJob({note:n,range:n.date,entries:[{date:n.date,content:n.content}]})}>✦ {t('polish')}</button>
             <button disabled={busy} onClick={()=>change(n)}>{t('edit')}</button>
             <button disabled={busy} onClick={()=>update(n,{deletedAt:new Date().toISOString()})}>{t('remove')}</button></>}
           </div><p>{n.content.split(/(#[\p{L}\p{N}_-]+)/gu).map((part,i)=>i%2?<button key={i} className="inlineTag" onClick={()=>open('all',date,'',part)}>{part}</button>:part)}</p></>}
@@ -128,6 +161,7 @@ function Page({rpc,t}){
 }
 const plugin={inject:['slots','locale','connection'],apply(ctx){
   const ns=id+'-page'
+  Object.assign(words,{weekly:'生成周报',polish:'AI 优化语言',privacy:'生成时会将以上内容发送至 Harness 默认模型，可能产生费用。关闭窗口不会撤销已发送的请求。',preview:'可编辑的 AI 草稿',generate:'开始生成',working:'正在生成…',adopt:'放入编辑框',emptyWeek:'所选日期所在周没有记录',closeAI:'关闭',manual:'请手动选择并复制文本。'})
   words.jsonMode='JSON 兼容模式 · 记录保存在本机，SQLite 可用后自动迁移。'
   words.pendingMode='JSON 兼容模式 · 旧数据库暂不可读，当前仅显示和备份兼容模式下的记录。SQLite 恢复后自动合并。'
   ctx.effect(()=>ctx.locale.register(ns,'zh',words))
