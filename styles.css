@@ -28,6 +28,15 @@
 .sg summary::-webkit-details-marker {display:none}
 .sg .menu {position:absolute;top:38px;right:0;z-index:5;background:var(--paper);padding:5px;border:1px solid var(--line);border-radius:13px;box-shadow:0 8px 30px var(--line);display:grid;width:170px}
 .sg .menu button {text-align:left}
+.sg .push {width:min(500px,92vw);max-height:86vh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:20px;background:var(--paper);color:var(--ink)}
+.sg .push::backdrop {background:#0005}
+.sg .push fieldset {min-width:0;margin:0;border:0;padding:0}
+.sg .push p {font-size:13px;color:var(--dim)}
+.sg .push :is(input,select) {background:var(--soft);color:var(--ink);accent-color:var(--accent)}
+.sg .push fieldset>label,.sg .push :is(input[type=text],select) {display:block;width:100%;margin-top:10px}
+.sg .push .choices {max-height:14vh;overflow:auto;margin-top:6px}
+.sg .push [aria-pressed=true] {background:var(--tint);color:var(--accent);font-weight:600}
+.sg .pushResult {white-space:pre-wrap;background:var(--soft);padding:12px;margin-top:12px;max-height:25vh;overflow:auto;border-radius:10px}
 .sg .composer {background:linear-gradient(105deg,var(--paper) 58%,color-mix(in srgb,var(--accent) 5%,var(--paper)));border:1px solid var(--line);box-shadow:0 4px 16px var(--soft);border-radius:18px;padding:12px 16px;margin-bottom:22px}
 .sg :is(.composer,.find):focus-within {box-shadow:0 0 0 3px var(--tint);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
 .sg textarea {width:100%;display:block;resize:vertical;font-size:16px;line-height:1.55;padding:2px;min-height:50px;margin-bottom:8px}

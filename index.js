@@ -178,11 +178,102 @@ async function assist(scope,input,signal,peer){
   return failure('AI_FAILED','生成未完成，请检查 Harness 默认模型、额度或网络后重试。')
 }
 
+export function dailyPush(scope, getIm) {
+  const dir=()=>join(profileDirectory(scope.get('profileContext')?.dir),'data','dsh-shiguang')
+  const path=()=>join(dir(),'wechat.json')
+  const read=()=>existsSync(path())?JSON.parse(readFileSync(path(),'utf8')):
+    {config:{enabled:false,time:'18:00',tags:[],botId:'',targetId:''},last:''}
+  function write(data){
+    mkdirSync(dir(),{recursive:true,mode:0o700})
+    const temp=path()+'.'+randomUUID()
+    writeFileSync(temp,JSON.stringify(data),{mode:0o600})
+    renameSync(temp,path())
+  }
+  const im=()=>getIm?.()
+  const available=()=>!!im()?.send
+  function clock(now){
+    const pad=n=>String(n).padStart(2,'0')
+    return [`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`,`${pad(now.getHours())}:${pad(now.getMinutes())}`]
+  }
+  async function preview(config,date,signal,peer){
+    const loaded=await handle('notes',{action:'load'},signal,peer,scope.get('profileContext')?.dir)
+    if(!loaded.ok||loaded.value.mode==='pending')throw Error('storage')
+    const notes=loaded.value.notes.filter(n=>!n.deletedAt&&n.date===date&&
+      (n.content.match(/#[\p{L}\p{N}_-]+/gu)||[]).some(k=>config.tags.includes(k)))
+    notes.sort((a,b)=>a.createdAt.localeCompare(b.createdAt))
+    return notes.length?`拾光 · ${date}（${notes.length}条）\n\n`+notes.map((n,i)=>`${i+1}. ${n.content}`).join('\n\n'):''
+  }
+  async function send(text,signal){
+    const {botId,targetId}=read().config
+    if(!available()||!botId||!targetId||signal.aborted)return false
+    const result=await im().send(botId,targetId,text,{signal})
+    return result?.sent===true
+  }
+  async function rpc(input,signal,peer){
+    if(peer?.principal?.kind!=='owner'||signal.aborted)return failure('FORBIDDEN','仅所有者可配置推送。')
+    try{
+      const data=read(), {action,config:c}=input
+      if(action==='pushTest'){
+        if(!available()||!data.config.botId||!data.config.targetId)return failure('UNAVAILABLE','请先在 DSH-IM 中配置微信机器人和投递目标。')
+        return await send('拾光 · 微信推送测试（不含笔记）',signal)?{ok:true,value:'测试消息已提交 DSH-IM。'}:failure('SEND','发送失败，请检查 DSH-IM 微信机器人和投递目标。')
+      }
+      if(action==='pushSave'||action==='pushPreview'){
+        if(typeof c?.enabled!=='boolean'||typeof c.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time)||!Array.isArray(c.tags)||
+          ((c.enabled||action==='pushPreview')&&!c.tags.length)||!c.tags.every(k=>typeof k==='string'&&/^#[\p{L}\p{N}_-]+$/u.test(k)))return failure('INVALID','请检查时间和完整标签。')
+        if(action==='pushPreview')return {ok:true,value:await preview(c,clock(new Date())[0],signal,peer)}
+        const botId=typeof c.botId==='string'?c.botId:'', targetId=typeof c.targetId==='string'?c.targetId:''
+        if(c.enabled){
+          if(!available()||!botId||!targetId)return failure('UNAVAILABLE','请先在 DSH-IM 中配置微信机器人和投递目标。')
+          const bots=await im().listBots?.()??[]
+          const targets=await im().listTargets?.(botId)??[]
+          if(!bots.some(b=>b?.botId===botId)||!targets.some(t=>t?.targetId===targetId))return failure('INVALID','请选择已配置的 DSH-IM 微信机器人和投递目标。')
+        }
+        data.config={enabled:c.enabled,time:c.time,tags:[...new Set(c.tags)],botId,targetId};write(data)
+      }
+      const bots=available()?await im().listBots?.()??[]:[]
+      const targetsByBot={}
+      if(available()){
+        for(const b of bots){
+          try{targetsByBot[b.botId]=(await im().listTargets?.(b.botId)??[]).map(t=>({targetId:t.targetId,name:t.name,kind:t.kind}))}catch{}
+        }
+      }
+      return {ok:true,value:{config:data.config,last:data.last,available:available(),
+        bots:bots.map(b=>({botId:b.botId,channel:b.channel})),targetsByBot}}
+    }catch{return failure('PUSH_ERROR','操作未完成，请检查本地存储和 DSH-IM 连接。')}
+  }
+  async function tick(now,signal){
+    const [date,time]=clock(now), data=read(), c=data.config
+    if(c.enabled!==true||c.time!==time||data.day===date||signal.aborted)return
+    // Claim before dispatch: an ambiguous timeout must not resend private notes.
+    data.day=date;data.last=`${date} ${time} · 已开始，结果待确认`;write(data)
+    let status='发送失败或状态未知，请检查 DSH-IM'
+    try{
+      const text=await preview(c,date,signal,{principal:{kind:'owner'}})
+      const latest=read()
+      if(signal.aborted||JSON.stringify(latest.config)!==JSON.stringify(c))status='设置已变化，跳过'
+      else if(!text)status='无匹配记录，已跳过'
+      else if(await send(text,signal))status='已提交 DSH-IM'
+    }catch{}
+    const current=read()
+    if(current.day===date)write({...current,last:`${date} ${time} · ${status}`})
+  }
+  return {rpc,tick}
+}
+
 export function apply(ctx) {
+  let im
+  try{ctx.inject(['dshIm'], scope => { im=scope.dshIm })}catch{}
   // The shared /api interceptor belongs to Harness. handle owns its lifecycle.
   // Wait for the web server before registering its HTTP route.
   ctx.inject(['connection', 'webServer'], scope => {
+    const push=dailyPush(scope, ()=>im)
+    scope.effect?.(()=>{
+      const controller=new AbortController()
+      const timer=setInterval(()=>push.tick(new Date(),controller.signal).catch(()=>scope.logger?.warn?.('拾光：请检查推送配置文件')),15000)
+      return ()=>{clearInterval(timer);controller.abort()}
+    })
     scope.connection.rpc.handle('/dsh-shiguang', (name, ...args) =>
+      name==='notes'&&['pushGet','pushSave','pushPreview','pushTest'].includes(args[0]?.action)?push.rpc(...args):
       name==='notes' && ['polish','weekly'].includes(args[0]?.action) ? assist(scope,...args) :
       name === 'notes'
         ? handle(name, ...args, scope.get('profileContext')?.dir)

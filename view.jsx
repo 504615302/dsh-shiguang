@@ -44,6 +44,59 @@ function Assistant({job,t,rpc,close,apply,busy}){
       {job.note?<button className="primary" disabled={busy||!result.trim()} onClick={()=>apply(result)}>{t('adopt')}</button>:<button className="primary" onClick={()=>download('md',job.range+'\n\n'+result)}>Markdown ↓</button>}</>:<button className="primary" disabled={working} onClick={run}>{t(working?'working':'generate')}</button>}</div>
   </dialog>
 }
+function PushSettings({rpc,topics,close}){
+  const modal=useRef(), [info,setInfo]=state(null), [working,setWorking]=state(false)
+  const [raw,setRaw]=state(''), [err,setErr]=state(''), [message,setMessage]=state('')
+  const selected=[...new Set(raw.split(/[\s,，]+/).filter(Boolean))]
+  const config={...info?.config,tags:selected}
+  const valid=!!config.time&&selected.length>0&&selected.every(k=>/^#[\p{L}\p{N}_-]+$/u.test(k))
+  const bots=info?.bots||[], targets=info?.targetsByBot?.[config.botId]||[]
+  const ready=!!info?.available&&bots.some(b=>b.botId===config.botId)&&targets.some(t=>t.targetId===config.targetId)
+  function reset(){setErr('');setMessage('')}
+  function change(patch){reset();setInfo({...info,config:{...config,...patch}})}
+  function editTags(value){reset();setRaw(value)}
+  async function run(action){
+    if(action==='pushTest'&&!window.confirm('立即通过 DSH-IM 选中的微信投递目标发送一条固定测试消息？不含笔记。'))return
+    if(action==='pushSave'&&config.enabled&&!window.confirm(`已确认 DSH-IM 微信投递目标？每天 ${config.time} 将发送匹配 ${selected.join('、')} 的当日笔记全文。`))return
+    setWorking(true);reset()
+    try{
+      const res=await rpc(action==='pushSave'||action==='pushPreview'?{action,config}:{action})
+      if(!res.ok)throw Error(res.error.message)
+      if(action==='pushGet'||action==='pushSave'){
+        setInfo(res.value);setRaw(res.value.config.tags.join(' '))
+        if(action==='pushSave')setMessage(res.value.config.enabled?'已保存并开启每日推送。':'已保存，推送已关闭。')
+      }else setMessage(res.value||'今日暂无匹配记录。')
+    }catch(e){setErr(e.message)}finally{setWorking(false)}
+  }
+  useEffect(()=>{const node=modal.current;node.showModal();run('pushGet');return ()=>node.close()},[])
+  return <dialog ref={modal} className="push" aria-label="微信每日推送" onCancel={close}>
+    <div className="row"><h2>微信每日推送</h2><button onClick={close}>关闭</button></div>
+    {info&&<fieldset disabled={working}>
+      <p>使用 DSH-IM 的微信机器人主动投递。若列表为空，请先在「设置 → IM机器人」中为微信机器人新建投递目标并测试成功。</p>
+      <div className="row"><label><input type="checkbox" checked={config.enabled} disabled={!info.available&&!config.enabled} onChange={e=>change({enabled:e.target.checked})}/> 启用</label>
+        <label>每天（本机时间）<input type="time" value={config.time} onChange={e=>change({time:e.target.value})}/></label></div>
+      <label>微信机器人
+        <select value={config.botId||''} onChange={e=>change({botId:e.target.value,targetId:''})}>
+          <option value="">请选择机器人</option>
+          {bots.map(b=><option key={b.botId} value={b.botId}>{b.channel} · {b.botId}</option>)}
+        </select></label>
+      <label>投递目标
+        <select value={config.targetId||''} disabled={!config.botId} onChange={e=>change({targetId:e.target.value})}>
+          <option value="">请选择目标</option>
+          {targets.map(t=><option key={t.targetId} value={t.targetId}>{t.name||t.targetId}（{t.kind}）</option>)}
+        </select></label>
+      <label>匹配任一完整标签<input type="text" placeholder="#工作 #待办（用空格分隔）" value={raw} onChange={e=>editTags(e.target.value)}/></label>
+      <div className="choices">{[...topics.keys()].map(k=><button key={k} aria-pressed={selected.includes(k)} onClick={()=>editTags((selected.includes(k)?selected.filter(s=>s!==k):[...selected,k]).join(' '))}>{k}</button>)}</div>
+      <p>仅发送截至推送时间的当日原文，排除回收站，无匹配则跳过。请保持 Harness 运行，错过不补发。</p>
+      <p>最近状态：{info.last||'暂无推送记录'}</p>
+      <div className="row"><button disabled={!valid} onClick={()=>run('pushPreview')}>预览今日内容</button>
+        <button disabled={!ready} onClick={()=>run('pushTest')}>测试推送</button>
+        <button className="primary" disabled={config.enabled&&(!valid||!ready)} onClick={()=>run('pushSave')}>保存</button></div>
+    </fieldset>}
+    {working&&<progress/>}{err&&<p className="error" role="alert">{err}</p>}
+    {message&&<div className="pushResult" aria-live="polite">{message}</div>}
+  </dialog>
+}
 function Page({rpc,t}){
   const [db,setDB]=state(null), [busy,lock]=state(false), [error,fail]=state(''), [notice,tell]=state('')
   const [date,select]=state(()=>local()), [month,turn]=state(date.slice(0,7)), [target,setTarget]=state('')
@@ -96,7 +149,7 @@ function Page({rpc,t}){
   const [y,m]=month.split('-').map(Number), today=local()
   const shift=k=>turn(local(new Date(y,m-1+k,1)).slice(0,7))
   const days=Object.keys(counts).filter(d=>d.startsWith(month))
-  const [job,setJob]=state(null)
+  const [job,setJob]=state(null), [push,setPush]=state(false)
   const week=()=>{
     const day=new Date(date+'T12:00:00');day.setDate(day.getDate()-(day.getDay()+6)%7)
     const start=local(day);day.setDate(day.getDate()+6);const end=local(day)
@@ -110,7 +163,8 @@ function Page({rpc,t}){
       <label className="find"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/></label>
       <button disabled={!db||busy} onClick={week}>✦ {t('weekly')}</button>
       <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary').focus()}}}>
-      <summary aria-label={t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
+      <summary aria-label={'微信每日推送 / '+t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
+      <button disabled={!db||busy} onClick={()=>setPush(true)}>微信每日推送</button>
       <button disabled={!db||busy} onClick={()=>download('json',JSON.stringify({format:'shiguang-1',notes:db.notes}))}>{t('backup')}</button>
       <button disabled={!db||busy} onClick={()=>file.current.click()}>{t('restore')}</button>
       <input hidden type="file" accept=".json" ref={file} onChange={e=>{restore(e.target.files[0]);e.target.value=''}}/>
@@ -119,6 +173,7 @@ function Page({rpc,t}){
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
     {db?.mode&&<p role="status">{t(db.mode==='pending'?'pendingMode':'jsonMode')}</p>}
     {job&&<Assistant job={job} t={t} rpc={rpc} busy={busy} close={()=>setJob(null)} apply={content=>{change({...job.note,content});setJob(null)}}/>}
+    {push&&<PushSettings rpc={rpc} topics={topics} close={()=>setPush(false)}/>}
     {busy&&<progress/>}
     <div className="composer">
       <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
