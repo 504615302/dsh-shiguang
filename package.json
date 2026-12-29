@@ -14,6 +14,7 @@
     "./icon": "./icon.svg"
   },
   "files": [
+    "docs",
     "index.js",
     "client.js",
     "locale/*.json",

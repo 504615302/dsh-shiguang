@@ -1,5 +1,7 @@
 # 拾光 · Shiguang
 
+![拾光首页：快速记录、月历、标签与每日时间轴](docs/preview.jpg)
+
 **回车记一条，点开日历看一天。** 拾光是 DeepSeek Harness 的本地随手记。写代码时冒出的灵感、开会时敲定的决定、今天修好的 bug，都能记在同一本日历里，不必给每条笔记起标题。
 
 [下载拾光 ZIP](https://github.com/504615302/dsh-shiguang/archive/refs/heads/main.zip) · [安装步骤](#安装) · [反馈问题](https://github.com/504615302/dsh-shiguang/issues)
