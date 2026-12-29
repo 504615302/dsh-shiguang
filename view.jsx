@@ -44,75 +44,48 @@ function Assistant({job,t,rpc,close,apply,busy}){
       {job.note?<button className="primary" disabled={busy||!result.trim()} onClick={()=>apply(result)}>{t('adopt')}</button>:<button className="primary" onClick={()=>download('md',job.range+'\n\n'+result)}>Markdown ↓</button>}</>:<button className="primary" disabled={working} onClick={run}>{t(working?'working':'generate')}</button>}</div>
   </dialog>
 }
-function PushSettings({rpc,topics,close}){
-  const modal=useRef(), [info,setInfo]=state(null), [working,setWorking]=state(false)
-  const [raw,setRaw]=state(''), [err,setErr]=state(''), [message,setMessage]=state('')
-  const selected=[...new Set(raw.split(/[\s,，]+/).filter(Boolean))]
-  const config={...info?.config,tags:selected}
-  const valid=!!config.time&&selected.length>0&&selected.every(k=>/^#[\p{L}\p{N}_-]+$/u.test(k))
-  const bots=info?.bots||[], targets=info?.targetsByBot?.[config.botId]||[]
-  const chats=info?.suggestionsByBot?.[config.botId]||[]
-  const draft=config.targetId?.startsWith('NEW:')?JSON.parse(config.targetId.slice(4)):null
-  const ready=!!info?.available&&bots.some(b=>b.botId===config.botId)&&(!!draft||targets.some(t=>t.targetId===config.targetId))
-  function reset(){setErr('');setMessage('')}
-  function change(patch){reset();setInfo({...info,config:{...config,...patch}})}
-  function editTags(value){reset();setRaw(value)}
-  function targetName(){return draft?.name||(targets.find(t=>t.targetId===config.targetId)?.name)||config.targetId}
-  async function run(action){
-    if(action==='pushTest'&&!window.confirm(`立即向「${targetName()}」发送一条固定测试消息？不含笔记。`))return
-    if(action==='pushSave'&&config.enabled&&!window.confirm(`已确认接收人「${targetName()}」？每天 ${config.time} 将发送匹配 ${selected.join('、')} 的当日笔记全文。`))return
-    setWorking(true);reset()
+function WeChat({rpc,close}){
+  const modal=useRef(), [info,setInfo]=state({phase:'idle'}), [code,setCode]=state(''), [err,setErr]=state(''), [working,setWorking]=state(false)
+  async function run(action,extra){
+    setWorking(true);setErr('')
     try{
-      // A picked chat is created as a real DSH-IM target on first use, then used like a saved one.
-      const create=async()=>{
-        const r=await rpc({action:'pushTarget',config:{botId:config.botId},suggestion:draft})
-        if(!r.ok)throw Error(r.error.message)
-        setInfo({...info,...r.value,config:{...config,...r.value.config}})
-        return r.value.targetId
-      }
-      let targetId=config.targetId
-      if(draft&&(action==='pushTest'||action==='pushSave'))targetId=await create()
-      const res=await rpc(action==='pushSave'||action==='pushPreview'?{action,config:{...config,targetId}}
-        :action==='pushTest'?{action,config:{botId:config.botId,targetId}}:{action})
+      const res=await rpc({action,...extra})
       if(!res.ok)throw Error(res.error.message)
-      if(action==='pushGet'||action==='pushSave'){
-        setInfo(res.value);setRaw(res.value.config.tags.join(' '))
-        if(action==='pushSave')setMessage(res.value.config.enabled?'已保存并开启每日推送。':'已保存，推送已关闭。')
-        if(action==='pushSave'&&draft)setMessage('已新建投递目标并保存。请点「测试推送」确认微信能收到。')
-      }else setMessage(res.value||'今日暂无匹配记录。')
-    }catch(e){setErr(e.message)}finally{setWorking(false)}
+      setInfo(res.value)
+    }catch(e){setErr(e.message||'微信操作未完成，请稍后再试。')}finally{setWorking(false)}
   }
-  useEffect(()=>{const node=modal.current;node.showModal();run('pushGet');return ()=>node.close()},[])
-  return <dialog ref={modal} className="push" aria-label="微信每日推送" onCancel={close}>
-    <div className="row"><h2>微信每日推送</h2><button onClick={close}>关闭</button></div>
-    {info&&<fieldset disabled={working}>
-      <p>通过 DSH-IM 的微信机器人主动发送。{!info.available&&'未检测到 DSH-IM 服务，请先在「设置 → IM机器人」接入微信机器人。'}</p>
-      <div className="row"><label><input type="checkbox" checked={config.enabled} disabled={!ready&&!config.enabled} onChange={e=>change({enabled:e.target.checked})}/> 启用</label>
-        <label>每天（本机时间）<input type="time" value={config.time} onChange={e=>change({time:e.target.value})}/></label></div>
-      <label>微信机器人
-        <select value={config.botId||''} onChange={e=>change({botId:e.target.value,targetId:''})}>
-          <option value="">请选择机器人</option>
-          {bots.map(b=><option key={b.botId} value={b.botId}>{b.channel} · {b.botId}</option>)}
-        </select></label>
-      {info.available&&!bots.length&&<p>未发现已接入的机器人：请先在「设置 → IM机器人」完成微信扫码登录。</p>}
-      {config.botId&&!targets.length&&!chats.length&&<p>暂无投递目标，也没有已聊会话：请先在微信里给机器人发一条消息，再点下方「刷新机器人和会话」。</p>}
-      <label>投递目标
-        <select value={config.targetId||''} disabled={!config.botId} onChange={e=>change({targetId:e.target.value})}>
-          <option value="">请选择目标</option>
-          {chats.map((s,i)=><option key={'NEW:'+JSON.stringify(s)} value={'NEW:'+JSON.stringify(s)}>{s.kind==='user'&&chats.filter(c=>c.kind==='user').length===1?'发送给自己 · ':''}{s.name||'未命名微信用户'}{s.lastSpokeAt?' · '+new Date(s.lastSpokeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</option>)}
-          {targets.map(t=><option key={t.targetId} value={t.targetId}>{t.name||t.targetId}（{t.kind}）</option>)}
-        </select></label>
-      <label>匹配任一完整标签<input type="text" placeholder="#工作 #待办（用空格分隔）" value={raw} onChange={e=>editTags(e.target.value)}/></label>
-      <div className="choices">{[...topics.keys()].map(k=><button key={k} aria-pressed={selected.includes(k)} onClick={()=>editTags((selected.includes(k)?selected.filter(s=>s!==k):[...selected,k]).join(' '))}>{k}</button>)}</div>
-      <p>仅发送截至推送时间的当日原文，排除回收站，无匹配则跳过。请保持 Harness 运行，错过不补发。</p>
-      <p>最近状态：{info.last||'暂无推送记录'}</p>
-      <div className="row"><button disabled={!valid} onClick={()=>run('pushPreview')}>预览今日内容</button>
-        <button disabled={!ready} onClick={()=>run('pushTest')}>测试推送</button>
-        <button className="primary" disabled={config.enabled&&(!valid||!ready)} onClick={()=>run('pushSave')}>保存</button></div>
-      <div className="row"><button onClick={()=>run('pushGet')}>刷新机器人和会话</button></div>
-    </fieldset>}
-    {working&&<progress/>}{err&&<p className="error" role="alert">{err}</p>}
-    {message&&<div className="pushResult" aria-live="polite">{message}</div>}
+  useEffect(()=>{
+    const node=modal.current;node.showModal()
+    let live=true
+    rpc({action:'wxStatus'}).then(res=>{if(live&&res.ok)setInfo(res.value)})
+    const timer=setInterval(()=>rpc({action:'wxStatus'}).then(res=>{if(live&&res.ok)setInfo(res.value)}).catch(()=>{}),2000)
+    return ()=>{live=false;clearInterval(timer);node.close()}
+  },[])
+  const phase=info.phase, bound=phase==='bound', ask=phase==='qr'||phase==='scanned'||phase==='verify'
+  function verify(e){e.preventDefault();run('wxVerify',{code:code.trim()});setCode('')}
+  return <dialog ref={modal} className="push" aria-label="微信助手" onCancel={close}>
+    <div className="row"><h2>微信助手</h2><button onClick={close}>关闭</button></div>
+    <fieldset disabled={working}>
+      {phase==='idle'&&<><p>用本人微信扫码连接，可在微信里测试收发。不发送笔记，不读取其他插件的数据。</p>
+        <button className="primary" onClick={()=>run('wxStart')}>扫码连接微信</button></>}
+      {phase==='starting'&&<p>正在获取二维码…</p>}
+      {phase==='qr'&&<><p>请用微信扫描二维码，扫码后按手机提示确认。</p><img className="qr" src={info.qr} alt="微信登录二维码" width="240" height="240"/></>}
+      {phase==='scanned'&&<><p>已扫描，请在手机上确认登录。</p><img className="qr" src={info.qr} alt="微信登录二维码" width="240" height="240"/></>}
+      {phase==='verify'&&<form onSubmit={verify}><p>请输入微信显示的数字验证码。</p>
+        <input type="text" inputMode="numeric" aria-label="验证码" value={code} onChange={e=>setCode(e.target.value)} placeholder="验证码" autoFocus/>
+        <button className="primary">提交验证码</button></form>}
+      {phase==='binding'&&<><p>请用刚扫码的微信向机器人单独发送此绑定码（5 分钟内有效）：</p>
+        <p className="code">{info.code}</p><p>绑定码只认扫码本人，其他人发送无效。</p></>}
+      {bound&&<><p role="status">微信已连接：{info.user}</p>
+        <p>1. 在微信里向机器人发送「拾光测试」，这里会显示接收时间。</p>
+        <p role="status">最近接收：{info.received||'尚未收到'}</p>
+        <p>2. 点击测试发送，在微信核对固定测试消息。</p>
+        <p role="status">最近发送：{info.sent||'尚未发送'}</p>
+        <button onClick={()=>{if(window.confirm('向已绑定的微信发送一条固定测试消息？不含笔记。'))run('wxSend')}}>测试发送</button></>}
+      {(phase==='error'||err)&&<p className="error" role="alert">{err||info.error}</p>}
+      {phase!=='idle'&&phase!=='error'&&<button onClick={()=>run('wxDisconnect')}>断开连接</button>}
+    </fieldset>
+    {working&&<progress/>}
   </dialog>
 }
 function Page({rpc,t}){
@@ -167,7 +140,7 @@ function Page({rpc,t}){
   const [y,m]=month.split('-').map(Number), today=local()
   const shift=k=>turn(local(new Date(y,m-1+k,1)).slice(0,7))
   const days=Object.keys(counts).filter(d=>d.startsWith(month))
-  const [job,setJob]=state(null), [push,setPush]=state(false)
+  const [job,setJob]=state(null), [wx,setWx]=state(false)
   const week=()=>{
     const day=new Date(date+'T12:00:00');day.setDate(day.getDate()-(day.getDay()+6)%7)
     const start=local(day);day.setDate(day.getDate()+6);const end=local(day)
@@ -181,8 +154,8 @@ function Page({rpc,t}){
       <label className="find"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={e=>open(mode==='day'?'all':mode,date,e.target.value,tag)}/></label>
       <button disabled={!db||busy} onClick={week}>✦ {t('weekly')}</button>
       <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary').focus()}}}>
-      <summary aria-label={'微信每日推送 / '+t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
-      <button disabled={!db||busy} onClick={()=>setPush(true)}>微信每日推送</button>
+      <summary aria-label={'微信助手 / '+t('backup')+' / '+t('export')}>•••</summary><div className="menu" onClick={e=>{e.currentTarget.parentElement.open=false}}>
+      <button disabled={!db||busy} onClick={()=>setWx(true)}>微信助手</button>
       <button disabled={!db||busy} onClick={()=>download('json',JSON.stringify({format:'shiguang-1',notes:db.notes}))}>{t('backup')}</button>
       <button disabled={!db||busy} onClick={()=>file.current.click()}>{t('restore')}</button>
       <input hidden type="file" accept=".json" ref={file} onChange={e=>{restore(e.target.files[0]);e.target.value=''}}/>
@@ -191,7 +164,7 @@ function Page({rpc,t}){
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
     {db?.mode&&<p role="status">{t(db.mode==='pending'?'pendingMode':'jsonMode')}</p>}
     {job&&<Assistant job={job} t={t} rpc={rpc} busy={busy} close={()=>setJob(null)} apply={content=>{change({...job.note,content});setJob(null)}}/>}
-    {push&&<PushSettings rpc={rpc} topics={topics} close={()=>setPush(false)}/>}
+    {wx&&<WeChat rpc={rpc} close={()=>setWx(false)}/>}
     {busy&&<progress/>}
     <div className="composer">
       <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{
