@@ -51,20 +51,34 @@ function PushSettings({rpc,topics,close}){
   const config={...info?.config,tags:selected}
   const valid=!!config.time&&selected.length>0&&selected.every(k=>/^#[\p{L}\p{N}_-]+$/u.test(k))
   const bots=info?.bots||[], targets=info?.targetsByBot?.[config.botId]||[]
-  const ready=!!info?.available&&bots.some(b=>b.botId===config.botId)&&targets.some(t=>t.targetId===config.targetId)
+  const chats=info?.suggestionsByBot?.[config.botId]||[]
+  const draft=config.targetId?.startsWith('NEW:')?JSON.parse(config.targetId.slice(4)):null
+  const ready=!!info?.available&&bots.some(b=>b.botId===config.botId)&&(!!draft||targets.some(t=>t.targetId===config.targetId))
   function reset(){setErr('');setMessage('')}
   function change(patch){reset();setInfo({...info,config:{...config,...patch}})}
   function editTags(value){reset();setRaw(value)}
+  function targetName(){return draft?.name||(targets.find(t=>t.targetId===config.targetId)?.name)||config.targetId}
   async function run(action){
-    if(action==='pushTest'&&!window.confirm('立即通过 DSH-IM 选中的微信投递目标发送一条固定测试消息？不含笔记。'))return
-    if(action==='pushSave'&&config.enabled&&!window.confirm(`已确认 DSH-IM 微信投递目标？每天 ${config.time} 将发送匹配 ${selected.join('、')} 的当日笔记全文。`))return
+    if(action==='pushTest'&&!window.confirm(`立即向「${targetName()}」发送一条固定测试消息？不含笔记。`))return
+    if(action==='pushSave'&&config.enabled&&!window.confirm(`已确认接收人「${targetName()}」？每天 ${config.time} 将发送匹配 ${selected.join('、')} 的当日笔记全文。`))return
     setWorking(true);reset()
     try{
-      const res=await rpc(action==='pushSave'||action==='pushPreview'?{action,config}:{action})
+      // A picked chat is created as a real DSH-IM target on first use, then used like a saved one.
+      const create=async()=>{
+        const r=await rpc({action:'pushTarget',config:{botId:config.botId},suggestion:draft})
+        if(!r.ok)throw Error(r.error.message)
+        setInfo({...info,...r.value,config:{...config,...r.value.config}})
+        return r.value.targetId
+      }
+      let targetId=config.targetId
+      if(draft&&(action==='pushTest'||action==='pushSave'))targetId=await create()
+      const res=await rpc(action==='pushSave'||action==='pushPreview'?{action,config:{...config,targetId}}
+        :action==='pushTest'?{action,config:{botId:config.botId,targetId}}:{action})
       if(!res.ok)throw Error(res.error.message)
       if(action==='pushGet'||action==='pushSave'){
         setInfo(res.value);setRaw(res.value.config.tags.join(' '))
         if(action==='pushSave')setMessage(res.value.config.enabled?'已保存并开启每日推送。':'已保存，推送已关闭。')
+        if(action==='pushSave'&&draft)setMessage('已新建投递目标并保存。请点「测试推送」确认微信能收到。')
       }else setMessage(res.value||'今日暂无匹配记录。')
     }catch(e){setErr(e.message)}finally{setWorking(false)}
   }
@@ -72,17 +86,20 @@ function PushSettings({rpc,topics,close}){
   return <dialog ref={modal} className="push" aria-label="微信每日推送" onCancel={close}>
     <div className="row"><h2>微信每日推送</h2><button onClick={close}>关闭</button></div>
     {info&&<fieldset disabled={working}>
-      <p>使用 DSH-IM 的微信机器人主动投递。若列表为空，请先在「设置 → IM机器人」中为微信机器人新建投递目标并测试成功。</p>
-      <div className="row"><label><input type="checkbox" checked={config.enabled} disabled={!info.available&&!config.enabled} onChange={e=>change({enabled:e.target.checked})}/> 启用</label>
+      <p>通过 DSH-IM 的微信机器人主动发送。{!info.available&&'未检测到 DSH-IM 服务，请先在「设置 → IM机器人」接入微信机器人。'}</p>
+      <div className="row"><label><input type="checkbox" checked={config.enabled} disabled={!ready&&!config.enabled} onChange={e=>change({enabled:e.target.checked})}/> 启用</label>
         <label>每天（本机时间）<input type="time" value={config.time} onChange={e=>change({time:e.target.value})}/></label></div>
       <label>微信机器人
         <select value={config.botId||''} onChange={e=>change({botId:e.target.value,targetId:''})}>
           <option value="">请选择机器人</option>
           {bots.map(b=><option key={b.botId} value={b.botId}>{b.channel} · {b.botId}</option>)}
         </select></label>
+      {info.available&&!bots.length&&<p>未发现已接入的机器人：请先在「设置 → IM机器人」完成微信扫码登录。</p>}
+      {config.botId&&!targets.length&&!chats.length&&<p>暂无投递目标，也没有已聊会话：请先在微信里给机器人发一条消息，再点下方「刷新机器人和会话」。</p>}
       <label>投递目标
         <select value={config.targetId||''} disabled={!config.botId} onChange={e=>change({targetId:e.target.value})}>
           <option value="">请选择目标</option>
+          {chats.map((s,i)=><option key={'NEW:'+JSON.stringify(s)} value={'NEW:'+JSON.stringify(s)}>{s.kind==='user'&&chats.filter(c=>c.kind==='user').length===1?'发送给自己 · ':''}{s.name||'未命名微信用户'}{s.lastSpokeAt?' · '+new Date(s.lastSpokeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</option>)}
           {targets.map(t=><option key={t.targetId} value={t.targetId}>{t.name||t.targetId}（{t.kind}）</option>)}
         </select></label>
       <label>匹配任一完整标签<input type="text" placeholder="#工作 #待办（用空格分隔）" value={raw} onChange={e=>editTags(e.target.value)}/></label>
@@ -92,6 +109,7 @@ function PushSettings({rpc,topics,close}){
       <div className="row"><button disabled={!valid} onClick={()=>run('pushPreview')}>预览今日内容</button>
         <button disabled={!ready} onClick={()=>run('pushTest')}>测试推送</button>
         <button className="primary" disabled={config.enabled&&(!valid||!ready)} onClick={()=>run('pushSave')}>保存</button></div>
+      <div className="row"><button onClick={()=>run('pushGet')}>刷新机器人和会话</button></div>
     </fieldset>}
     {working&&<progress/>}{err&&<p className="error" role="alert">{err}</p>}
     {message&&<div className="pushResult" aria-live="polite">{message}</div>}

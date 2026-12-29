@@ -178,7 +178,7 @@ async function assist(scope,input,signal,peer){
   return failure('AI_FAILED','生成未完成，请检查 Harness 默认模型、额度或网络后重试。')
 }
 
-export function dailyPush(scope, getIm) {
+export function dailyPush(scope, getIm, getDeliveryRpc) {
   const dir=()=>join(profileDirectory(scope.get('profileContext')?.dir),'data','dsh-shiguang')
   const path=()=>join(dir(),'wechat.json')
   const read=()=>existsSync(path())?JSON.parse(readFileSync(path(),'utf8')):
@@ -191,6 +191,12 @@ export function dailyPush(scope, getIm) {
   }
   const im=()=>getIm?.()
   const available=()=>!!im()?.send
+  // DSH-IM's own management channel: suggestions (recent chats) and target.create.
+  const delivery=async(endpoint,payload,signal)=>{
+    const call=getDeliveryRpc?.()
+    if(!call)return {ok:false,error:{code:'unavailable',message:'DSH-IM 投递管理通道不可用。'}}
+    return call('/dsh-im-delivery',endpoint,payload,signal)
+  }
   function clock(now){
     const pad=n=>String(n).padStart(2,'0')
     return [`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`,`${pad(now.getHours())}:${pad(now.getMinutes())}`]
@@ -203,8 +209,8 @@ export function dailyPush(scope, getIm) {
     notes.sort((a,b)=>a.createdAt.localeCompare(b.createdAt))
     return notes.length?`拾光 · ${date}（${notes.length}条）\n\n`+notes.map((n,i)=>`${i+1}. ${n.content}`).join('\n\n'):''
   }
-  async function send(text,signal){
-    const {botId,targetId}=read().config
+  async function send(text,signal,target=read().config){
+    const {botId,targetId}=target
     if(!available()||!botId||!targetId||signal.aborted)return false
     const result=await im().send(botId,targetId,text,{signal})
     return result?.sent===true
@@ -212,10 +218,26 @@ export function dailyPush(scope, getIm) {
   async function rpc(input,signal,peer){
     if(peer?.principal?.kind!=='owner'||signal.aborted)return failure('FORBIDDEN','仅所有者可配置推送。')
     try{
-      const data=read(), {action,config:c}=input
+      const data=read(), {action,config:c,suggestion}=input
       if(action==='pushTest'){
-        if(!available()||!data.config.botId||!data.config.targetId)return failure('UNAVAILABLE','请先在 DSH-IM 中配置微信机器人和投递目标。')
-        return await send('拾光 · 微信推送测试（不含笔记）',signal)?{ok:true,value:'测试消息已提交 DSH-IM。'}:failure('SEND','发送失败，请检查 DSH-IM 微信机器人和投递目标。')
+        // Test exactly what the user is looking at, never a stale saved target.
+        const target=c?.botId&&c?.targetId?{botId:c.botId,targetId:c.targetId}:data.config
+        if(!available()||!target.botId||!target.targetId)return failure('UNAVAILABLE','请先选择微信机器人和投递目标。')
+        return await send('拾光 · 微信推送测试（不含笔记）',signal,target)?{ok:true,value:'测试消息已提交 DSH-IM。'}:failure('SEND','发送失败，请检查 DSH-IM 微信机器人和投递目标。')
+      }
+      if(action==='pushTarget'){
+        const botId=typeof c?.botId==='string'?c.botId:''
+        if(!available()||!botId||!suggestion||typeof suggestion!=='object')return failure('INVALID','请选择微信机器人。')
+        const key=suggestion.route?.toUserId??suggestion.route?.conversationId??suggestion.route?.groupId
+        if(typeof key!=='string'||!key)return failure('INVALID','无法识别该会话的接收人。')
+        const label=(typeof suggestion.context?.speakerName==='string'&&suggestion.context.speakerName.trim())||'我的微信'
+        const targetId='sg-'+key.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)
+        const target={targetId,name:label.slice(0,40),kind:suggestion.kind==='group'?'group':'user',route:suggestion.route}
+        const existing=(await im().listTargets?.(botId)??[]).find(t=>t.targetId===targetId)
+        const created=await delivery('target.create',{botId,target},signal)
+        if(!created.ok&&!existing)return failure('TARGET_CREATE',`新建投递目标失败（${created.error?.code||'unknown'}）。可到「设置 → IM机器人」手动新建。`)
+        data.config={...data.config,botId,targetId};write(data)
+        return {ok:true,value:{botId,targetId,config:data.config}}
       }
       if(action==='pushSave'||action==='pushPreview'){
         if(typeof c?.enabled!=='boolean'||typeof c.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time)||!Array.isArray(c.tags)||
@@ -223,7 +245,7 @@ export function dailyPush(scope, getIm) {
         if(action==='pushPreview')return {ok:true,value:await preview(c,clock(new Date())[0],signal,peer)}
         const botId=typeof c.botId==='string'?c.botId:'', targetId=typeof c.targetId==='string'?c.targetId:''
         if(c.enabled){
-          if(!available()||!botId||!targetId)return failure('UNAVAILABLE','请先在 DSH-IM 中配置微信机器人和投递目标。')
+          if(!available()||!botId||!targetId)return failure('UNAVAILABLE','请先选择微信机器人和投递目标。')
           const bots=await im().listBots?.()??[]
           const targets=await im().listTargets?.(botId)??[]
           if(!bots.some(b=>b?.botId===botId)||!targets.some(t=>t?.targetId===targetId))return failure('INVALID','请选择已配置的 DSH-IM 微信机器人和投递目标。')
@@ -232,13 +254,20 @@ export function dailyPush(scope, getIm) {
       }
       const bots=available()?await im().listBots?.()??[]:[]
       const targetsByBot={}
+      const suggestionsByBot={}
       if(available()){
         for(const b of bots){
           try{targetsByBot[b.botId]=(await im().listTargets?.(b.botId)??[]).map(t=>({targetId:t.targetId,name:t.name,kind:t.kind}))}catch{}
+          // Suggestions live in memory and only exist after the bot has chatted; empty is normal.
+          try{
+            const res=await delivery('target.suggestion.list',{botId:b.botId},signal)
+            if(res?.ok)suggestionsByBot[b.botId]=(res.value?.suggestions??[]).map(s=>({
+              kind:s.kind,route:s.route,name:s.context?.speakerName||'',lastSpokeAt:s.context?.lastSpokeAt||''}))
+          }catch{}
         }
       }
       return {ok:true,value:{config:data.config,last:data.last,available:available(),
-        bots:bots.map(b=>({botId:b.botId,channel:b.channel})),targetsByBot}}
+        bots:bots.map(b=>({botId:b.botId,channel:b.channel})),targetsByBot,suggestionsByBot}}
     }catch{return failure('PUSH_ERROR','操作未完成，请检查本地存储和 DSH-IM 连接。')}
   }
   async function tick(now,signal){
@@ -263,17 +292,19 @@ export function dailyPush(scope, getIm) {
 export function apply(ctx) {
   let im
   try{ctx.inject(['dshIm'], scope => { im=scope.dshIm })}catch{}
+  let deliveryRpc
+  try{ctx.inject(['connection'], scope => { if(typeof scope.connection?.rpc?.call==='function') deliveryRpc=(...a)=>scope.connection.rpc.call(...a) })}catch{}
   // The shared /api interceptor belongs to Harness. handle owns its lifecycle.
   // Wait for the web server before registering its HTTP route.
   ctx.inject(['connection', 'webServer'], scope => {
-    const push=dailyPush(scope, ()=>im)
+    const push=dailyPush(scope, ()=>im, ()=>deliveryRpc)
     scope.effect?.(()=>{
       const controller=new AbortController()
       const timer=setInterval(()=>push.tick(new Date(),controller.signal).catch(()=>scope.logger?.warn?.('拾光：请检查推送配置文件')),15000)
       return ()=>{clearInterval(timer);controller.abort()}
     })
     scope.connection.rpc.handle('/dsh-shiguang', (name, ...args) =>
-      name==='notes'&&['pushGet','pushSave','pushPreview','pushTest'].includes(args[0]?.action)?push.rpc(...args):
+      name==='notes'&&['pushGet','pushSave','pushPreview','pushTest','pushTarget'].includes(args[0]?.action)?push.rpc(...args):
       name==='notes' && ['polish','weekly'].includes(args[0]?.action) ? assist(scope,...args) :
       name === 'notes'
         ? handle(name, ...args, scope.get('profileContext')?.dir)
