@@ -44,46 +44,69 @@ function Assistant({job,t,rpc,close,apply,busy}){
       {job.note?<button className="primary" disabled={busy||!result.trim()} onClick={()=>apply(result)}>{t('adopt')}</button>:<button className="primary" onClick={()=>download('md',job.range+'\n\n'+result)}>Markdown ↓</button>}</>:<button className="primary" disabled={working} onClick={run}>{t(working?'working':'generate')}</button>}</div>
   </dialog>
 }
-function WeChat({rpc,close}){
+function WeChat({rpc,close,topics}){
   const modal=useRef(), [info,setInfo]=state({phase:'idle'}), [code,setCode]=state(''), [err,setErr]=state(''), [working,setWorking]=state(false)
+  const [daily,setDaily]=state(null), [preview,setPreview]=state(''), [form,setForm]=state(null)
   async function run(action,extra){
     setWorking(true);setErr('')
     try{
       const res=await rpc({action,...extra})
       if(!res.ok)throw Error(res.error.message)
+      if(res.value.daily){setDaily(res.value.daily);setForm(f=>f||{enabled:res.value.daily.config.enabled,time:res.value.daily.config.time,tags:res.value.daily.config.tags})}
+      if(res.value.preview!==undefined)setPreview(res.value.preview)
       setInfo(res.value)
     }catch(e){setErr(e.message||'微信操作未完成，请稍后再试。')}finally{setWorking(false)}
   }
   useEffect(()=>{
     const node=modal.current;node.showModal()
     let live=true
-    rpc({action:'wxStatus'}).then(res=>{if(live&&res.ok)setInfo(res.value)})
-    const timer=setInterval(()=>rpc({action:'wxStatus'}).then(res=>{if(live&&res.ok)setInfo(res.value)}).catch(()=>{}),2000)
+    const poll=()=>rpc({action:'wxStatus'}).then(res=>{if(live&&res.ok)setInfo(res.value)}).catch(()=>{})
+    poll()
+    rpc({action:'wxDailyGet'}).then(res=>{if(live&&res.ok){setDaily(res.value.daily);setForm({enabled:res.value.daily.config.enabled,time:res.value.daily.config.time,tags:res.value.daily.config.tags})}}).catch(()=>{})
+    const timer=setInterval(poll,2000)
     return ()=>{live=false;clearInterval(timer);node.close()}
   },[])
-  const phase=info.phase, bound=phase==='bound', ask=phase==='qr'||phase==='scanned'||phase==='verify'
+  const phase=info.phase, bound=phase==='bound'
   function verify(e){e.preventDefault();run('wxVerify',{code:code.trim()});setCode('')}
+  function save(e){e.preventDefault();run('wxDailySave',{config:form})}
+  const statusText={sent:'已发送',skipped:'已跳过',failed:'失败',sending:'发送中'}
   return <dialog ref={modal} className="push" aria-label="微信助手" onCancel={close}>
     <div className="row"><h2>微信助手</h2><button onClick={close}>关闭</button></div>
     <fieldset disabled={working}>
-      {phase==='idle'&&<><p>用本人微信扫码连接，可在微信里测试收发。不发送笔记，不读取其他插件的数据。</p>
+      {phase==='idle'&&<><p>用本人微信扫码连接，测试收发，并接收每日记录推送。</p>
         <button className="primary" onClick={()=>run('wxStart')}>扫码连接微信</button></>}
       {phase==='starting'&&<p>正在获取二维码…</p>}
-      {phase==='qr'&&<><p>请用微信扫描二维码，扫码后按手机提示确认。</p><img className="qr" src={info.qr} alt="微信登录二维码" width="240" height="240"/></>}
-      {phase==='scanned'&&<><p>已扫描，请在手机上确认登录。</p><img className="qr" src={info.qr} alt="微信登录二维码" width="240" height="240"/></>}
+      {(phase==='qr'||phase==='scanned')&&<><p>{phase==='qr'?'请用微信扫描二维码，扫码后按手机提示确认。':'已扫描，请在手机上确认登录。'}</p>
+        <img className="qr" src={info.qr} alt="微信登录二维码" width="240" height="240"/></>}
       {phase==='verify'&&<form onSubmit={verify}><p>请输入微信显示的数字验证码。</p>
         <input type="text" inputMode="numeric" aria-label="验证码" value={code} onChange={e=>setCode(e.target.value)} placeholder="验证码" autoFocus/>
         <button className="primary">提交验证码</button></form>}
       {phase==='binding'&&<><p>请用刚扫码的微信向机器人单独发送此绑定码（5 分钟内有效）：</p>
         <p className="code">{info.code}</p><p>绑定码只认扫码本人，其他人发送无效。</p></>}
-      {bound&&<><p role="status">微信已连接：{info.user}</p>
-        <p>1. 在微信里向机器人发送「拾光测试」，这里会显示接收时间。</p>
-        <p role="status">最近接收：{info.received||'尚未收到'}</p>
-        <p>2. 点击测试发送，在微信核对固定测试消息。</p>
-        <p role="status">最近发送：{info.sent||'尚未发送'}</p>
-        <button onClick={()=>{if(window.confirm('向已绑定的微信发送一条固定测试消息？不含笔记。'))run('wxSend')}}>测试发送</button></>}
+      {bound&&<>
+        <p role="status">微信已连接：{info.user}</p>
+        <p className="hint">微信里发「拾光测试」可刷新会话。最近接收 {info.received||'无'} · 最近测试发送 {info.sent||'无'}</p>
+        <form onSubmit={save}>
+          <h3>每日推送</h3>
+          <div className="row"><label className="check"><input type="checkbox" checked={form?.enabled||false} onChange={e=>setForm({...form,enabled:e.target.checked})}/>启用每日推送</label>
+            <input type="time" aria-label="推送时间" value={form?.time||'21:00'} onChange={e=>setForm({...form,time:e.target.value})}/></div>
+          <p className="hint">把当天截至该时刻的记录汇总成一条消息发送；无匹配记录则跳过。需保持 Harness 运行，错过不补发。</p>
+          <p className="hint">筛选标签（任一完整标签命中即包含；留空发送全部）：</p>
+          <div className="tags">{(topics?[...topics.keys()].sort():[]).map(k=>
+            <label key={k} className={'check tag'+(form?.tags.includes(k)?' on':'')}><input type="checkbox" checked={form?.tags.includes(k)||false} onChange={e=>setForm({...form,tags:e.target.checked?[...form.tags,k]:form.tags.filter(x=>x!==k)})}/>{k}</label>)}
+            {(form?.tags||[]).filter(k=>!topics?.has(k)).map(k=><span key={k} className="tag on">{k}</span>)}</div>
+          <div className="row"><button type="button" onClick={()=>run('wxDailyPreview')}>预览今日内容</button>
+            <button type="button" disabled={!daily?.config.enabled} onClick={()=>{if(window.confirm('立即向已绑定的微信发送今日记录？'))run('wxDailySend')}}>立即发送</button>
+            <button className="primary">保存</button></div>
+          {preview&&<pre className="preview">{preview}</pre>}
+        </form>
+        <h3>推送历史 <span className="hint">（保留最近 30 条）</span></h3>
+        {daily?.history.length?daily.history.map((h,i)=><div key={i} className="history"><span className={'badge '+h.status}>{statusText[h.status]||h.status}</span>
+          <span className="when">{h.at}</span><span className="hint">{h.kind==='daily'?'定时':'手动'}{h.count&&h.count!=='1'?' · '+h.count+' 条':''}{h.detail?' · '+h.detail:''}</span></div>):
+          <p className="hint">暂无记录</p>}
+        <button onClick={()=>{if(window.confirm('向已绑定的微信发送一条固定测试消息？不含笔记。'))run('wxSend')}}>测试发送固定消息</button></>}
       {(phase==='error'||err)&&<p className="error" role="alert">{err||info.error}</p>}
-      {phase!=='idle'&&phase!=='error'&&<button onClick={()=>run('wxDisconnect')}>断开连接</button>}
+      {phase!=='idle'&&phase!=='error'&&!bound&&<button onClick={()=>run('wxDisconnect')}>断开连接</button>}
     </fieldset>
     {working&&<progress/>}
   </dialog>
@@ -164,7 +187,7 @@ function Page({rpc,t}){
     {error&&<p role="alert" className="error">{error} <button onClick={()=>transact(undefined,()=>change(null))}>{t('reload')}</button></p>}
     {db?.mode&&<p role="status">{t(db.mode==='pending'?'pendingMode':'jsonMode')}</p>}
     {job&&<Assistant job={job} t={t} rpc={rpc} busy={busy} close={()=>setJob(null)} apply={content=>{change({...job.note,content});setJob(null)}}/>}
-    {wx&&<WeChat rpc={rpc} close={()=>setWx(false)}/>}
+    {wx&&<WeChat rpc={rpc} topics={topics} close={()=>setWx(false)}/>}
     {busy&&<progress/>}
     <div className="composer">
       <textarea rows={2} autoFocus ref={input} placeholder={t('prompt')} value={draft} readOnly={busy&&!!db} onChange={e=>type(e.target.value)} onKeyDown={e=>{

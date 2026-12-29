@@ -37,7 +37,21 @@
 .sg .push .choices {max-height:14vh;overflow:auto;margin-top:6px}
 .sg .push .qr {display:block;margin:10px auto;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px;max-width:100%}
 .sg .push .code {font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;letter-spacing:.3em;text-align:center;margin:14px 0 4px;color:var(--accent)}
-.sg .push form input {width:100%;margin:10px 0;font-size:20px;text-align:center;letter-spacing:.2em}
+.sg .push form input[type=text] {width:100%;margin:10px 0;font-size:20px;text-align:center;letter-spacing:.2em}
+.sg .push h3 {font-size:13px;margin:14px 0 6px;color:var(--muted)}
+.sg .push .check {display:inline-flex;align-items:center;gap:6px;margin-right:12px;font-size:13px}
+.sg .push input[type=time] {width:110px}
+.sg .push .tags {display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.sg .push .tag {border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;color:var(--muted)}
+.sg .push .tag.on {border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.sg .push .tag input {display:none}
+.sg .push pre.preview {white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;max-height:220px;overflow:auto;margin:8px 0}
+.sg .push .history {display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12px}
+.sg .push .badge {padding:1px 8px;border-radius:999px;font-size:11px;background:var(--bg);color:var(--muted)}
+.sg .push .badge.sent {background:#e6f4ea;color:#1e7d3a}
+.sg .push .badge.failed {background:#fde8e8;color:#b3261e}
+.sg .push .badge.skipped {background:#fff4d6;color:#8a6d00}
+.sg .push .when {font-variant-numeric:tabular-nums;color:var(--muted)}
 .sg .push [aria-pressed=true] {background:var(--tint);color:var(--accent);font-weight:600}
 .sg .pushResult {white-space:pre-wrap;background:var(--soft);padding:12px;margin-top:12px;max-height:25vh;overflow:auto;border-radius:10px}
 .sg .composer {background:linear-gradient(105deg,var(--paper) 58%,color-mix(in srgb,var(--accent) 5%,var(--paper)));border:1px solid var(--line);box-shadow:0 4px 16px var(--soft);border-radius:18px;padding:12px 16px;margin-bottom:22px}

@@ -180,16 +180,34 @@ async function assist(scope,input,signal,peer){
 
 export function apply(ctx) {
   ctx.inject(['connection','webServer'],scope=>{
-    let wx, closed=false
+    let wx, closed=false, profileDir
     scope.effect?.(()=>()=>{closed=true;wx?.stop()})
+    // 每日推送配置与历史持久化到 profile/data/dsh-shiguang/daily-push.json
+    const store={
+      read(){
+        try{
+          const d=JSON.parse(readFileSync(join(profileDir,'data','dsh-shiguang','daily-push.json'),'utf8'))
+          return d&&typeof d.config?.time==='string'&&Array.isArray(d.config.tags)&&Array.isArray(d.history)?d:undefined
+        }catch{return undefined}
+      },
+      write(data){
+        const f=join(profileDir,'data','dsh-shiguang','daily-push.json')
+        mkdirSync(dirname(f),{recursive:true,mode:0o700})
+        writeFileSync(f,JSON.stringify(data),{mode:0o600})
+      }
+    }
     scope.connection.rpc.handle('/dsh-shiguang',async(name,input,signal,peer)=>{
       if(name!=='notes')return failure('NOT_FOUND','未知接口。')
+      profileDir=scope.get('profileContext')?.dir
       if(typeof input?.action==='string'&&input.action.startsWith('wx')){
         if(peer?.principal?.kind!=='owner'||signal.aborted||closed)return failure('FORBIDDEN','仅所有者可操作微信助手。')
         try{
           const {wechat}=await import('./wechat.js')
           if(closed||signal.aborted)return failure('CANCELLED','已取消。')
-          wx??=wechat()
+          wx??=wechat(undefined,undefined,{
+            store,
+            loadNotes:async()=>handle('notes',{action:'load'},signal,peer,profileDir)
+          })
           return {ok:true,value:await wx.run(input)}
         }catch{return failure('WX_ERROR','微信操作未完成，请检查插件依赖和连接。')}
       }
